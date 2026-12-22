@@ -23,11 +23,32 @@ def main():
     baseline = json.loads((HERE / "baseline.json").read_bytes())
     slots = rows("pilot-slots.csv")
     rounds = rows("pilot-rounds.csv")
+    continuation = json.loads((HERE / "pilot-continuation.json").read_bytes())
+    last = continuation["first_accepted"]
+    require(last >= 33, "missing continuation")
+    require(continuation["suite"] == baseline["pilot"]["suite"] and
+            continuation["grade"] == baseline["pilot"]["verifier"] == "V6.16" and
+            continuation["route"] == baseline["pilot"]["requested"] and
+            continuation["served"] == baseline["pilot"]["served"] and
+            continuation["effort"] == "high" and continuation["fallback"] is False,
+            "model or suite changed")
+    for name, count in (("pilot-slots.csv", 1421), ("pilot-rounds.csv", 29)):
+        prefix = b"".join((HERE / name).read_bytes().splitlines(keepends=True)[:count + 1])
+        require(hashlib.sha256(prefix).hexdigest() == continuation["original_csv_sha256"][name],
+                f"historical rows changed in {name}")
+    require(len(continuation["r33_before_dispatch"]) == 3 and
+            all(x["http"] == 429 and x["replies"] == x["tokens"] == 0
+                for x in continuation["r33_before_dispatch"]), "pre-dispatch evidence")
+    resumed = continuation["rounds"]
+    require([r["round"] for r in resumed] == list(range(33, last + 1)), "continuation list")
+    require(len({r["grader"] for r in resumed}) == len({r["source"] for r in resumed}) == 1,
+            "grader or workflow changed")
+    require([int(r["round"]) for r in rounds if r["accepted"] == "1"] == [last], "single accepted round")
     expected = {(client, task) for client in baseline["pilot"]["clients"]
                 for task in ("echo", "tool", "W01", "W02", "W03", "W04", "W05")}
     require(len(expected) == 49, "unexpected plan")
-    require({int(r["round"]) for r in rounds} == set(range(1, 33)) - {5, 13, 14}, "round list")
-    require(len(rounds) == 29 and len(slots) == 49 * len(rounds), "slot count")
+    require({int(r["round"]) for r in rounds} == set(range(1, last + 1)) - {5, 13, 14}, "round list")
+    require(len(rounds) == 29 + last - 32 and len(slots) == 49 * len(rounds), "slot count")
     for row in rounds:
         n = int(row["round"])
         group = [s for s in slots if int(s["round"]) == n]
@@ -45,9 +66,25 @@ def main():
         }
         for key, value in totals.items():
             require(int(row[key]) == value, f"R{n}: {key}")
-        if 25 <= n <= 32:
+        if n >= 25:
             require(all(s["first"] == s["v616"] for s in group if s["task"].startswith("W")),
                     f"R{n} first grade overwritten")
+        if n >= 33:
+            evidence = resumed[n - 33]
+            require(evidence["sessions"] == 49 and evidence["returns"] == int(row["check_returns"])
+                    and evidence["model_responses"] == int(row["matched_responses"]), f"R{n} counts")
+        if n == last:
+            require(evidence["triggers"] == evidence["returns"] == status["pass"] == 35
+                    and status["probe_ok"] == 14 and evidence["audit"]
+                    and evidence["model_responses"] == evidence["events"] >= 49
+                    and row["metering_complete"] == "1" and continuation["tool_calls"] >= 35,
+                    "incomplete acceptance")
+            for slot in group:
+                require(slot["attempts"] == "1" and int(slot["tokens"]) > 0 and int(slot["duration_ms"]) > 0,
+                        "attempt or usage mismatch")
+                if slot["task"].startswith("W"):
+                    require(slot["workflow_seen"] == "1" and len(bytes.fromhex(slot["answer_sha256"])) == 32,
+                            "missing workflow evidence")
     fixed = [s for s in slots if int(s["round"]) <= 4 and s["task"].startswith("W")]
     require(len(fixed) == 140, "fixed corpus")
     for kind, expectation in (("v5", 92), ("initial_v6", 101), ("v616", 90)):

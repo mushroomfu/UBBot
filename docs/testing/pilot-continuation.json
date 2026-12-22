@@ -1,0 +1,49 @@
+{
+  "first_accepted": 33,
+  "grade": "V6.16",
+  "suite": "e268629dc9ee1d57f88ebeee870bb1e299b9a5976e5e9ba6683df8949509bd7d",
+  "route": "cannbot/deepseek-v4.1-flash",
+  "served": "deepseek-v4-1-flash-261214",
+  "effort": "high",
+  "fallback": false,
+  "rounds": [
+    {
+      "round": 33,
+      "sessions": 49,
+      "model_responses": 279,
+      "events": 279,
+      "triggers": 35,
+      "returns": 35,
+      "manifest": "1976b698c177d55bc39e41d374e75a11997ff818cc1e4fb0bea091d49a8cbf09",
+      "adapter": "e77551385c84e76fbb7c875b28e01b6a0306095307b685fff43f3b31f0132390",
+      "grader": "1aac11c1cb94d88c42bc0c1573962fd4313c89b90c429b846559312f1549557f",
+      "source": "67e26ad7f309f94c2837f4b82a99477a4b5f6d3b7e9d329ec7f3db678abd347a",
+      "audit": "860608f932feeab97eaeb3bd13d573053da645a7034585c2d2e8daa81116d997"
+    }
+  ],
+  "r33_before_dispatch": [
+    {
+      "http": 429,
+      "ms": 4125,
+      "replies": 0,
+      "tokens": 0
+    },
+    {
+      "http": 429,
+      "ms": 3813,
+      "replies": 0,
+      "tokens": 0
+    },
+    {
+      "http": 429,
+      "ms": 4547,
+      "replies": 0,
+      "tokens": 0
+    }
+  ],
+  "original_csv_sha256": {
+    "pilot-rounds.csv": "b79e28053dc38386409b24d273428c87eebbed53caeefa5f999e02ed8d00a273",
+    "pilot-slots.csv": "3a7869391b9299e7e9ffcc7ff95a65572fcfcc20a30b503fab2d219ddb5623f9"
+  },
+  "tool_calls": 513
+}

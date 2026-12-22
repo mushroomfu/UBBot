@@ -23,8 +23,9 @@
   "input_tree": "6fd2e537922630d9026b09bddf15644644588057",
   "records_sha256": {
     "local-tests.csv": "87185e6c1641c81e38d0806dac06bd964446de8be5913c4a6100df2995a2a150",
-    "pilot-rounds.csv": "b79e28053dc38386409b24d273428c87eebbed53caeefa5f999e02ed8d00a273",
-    "pilot-slots.csv": "3a7869391b9299e7e9ffcc7ff95a65572fcfcc20a30b503fab2d219ddb5623f9",
-    "baseline.json": "4bdef8eb22208f8ce8d72529df6eb18839907d9e7f285358597d9dc5d8b33ab6"
+    "pilot-rounds.csv": "b2a699da52e4c0327bb19709c8be5d2d5df76113556c08a38f9496d6220ce6e3",
+    "pilot-slots.csv": "1c2ac95294675dc9a63de1637d1dfe831681b281982446850578c4767573a929",
+    "baseline.json": "4bdef8eb22208f8ce8d72529df6eb18839907d9e7f285358597d9dc5d8b33ab6",
+    "pilot-continuation.json": "4f9079c81827755cfb7908eb621dd862a964e13e8b2df2415d269eb9eaac5b1b"
   }
 }
