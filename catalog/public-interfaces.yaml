@@ -1,0 +1,130 @@
+schema_version: 1
+major_version: 1
+baseline_status: candidate_for_1_0_0_freeze
+
+cli_commands:
+  binary: ubbot
+  commands:
+    - name: install
+      description: Install or refresh UBBot globally or from a specified channel
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: uninstall
+      description: Remove unmodified managed client projections while preserving user edits and project data
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: doctor
+      description: Inspect installation health, effective project/global config, and supported clients
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: catalog
+      description: List available workflows, maturity levels, and capability badges
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: enable
+      description: Enable a Community workflow globally or for a specific project
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: disable
+      description: Explicitly disable a workflow globally or for a specific project
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: check-update
+      description: Check available release manifests without downloading or switching active version
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: upgrade
+      description: Manually upgrade to a validated release version preserving user config and pinned projects
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: rollback
+      description: Atomically revert to the previous installed version preserving user edits and project data
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: resolve-id
+      description: Resolve a public workflow/skill ID or legacy alias to its canonical entry
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: resolve-entry
+      description: Resolve an enabled top-level workflow in its project and return the selected manifest, agent and skill paths
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: status
+      description: Print effective active version, channel, maintenance status, and project config sources
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+    - name: pack-release
+      description: Assemble a versioned offline Release bundle with SHA-256 manifest
+      first_version: "1.0.0-preview.1"
+      deprecated: false
+  exit_codes:
+    0: success
+    1: execution_or_verification_failure
+    2: invalid_arguments_or_usage
+    3: blocked_precondition_or_missing_pinned_version
+
+public_ids:
+  workflows:
+    - id: ub-workflow
+      assessment_codes: [W01]
+      aliases: [ub_dev_entry, ub-entry]
+    - id: code-review
+      assessment_codes: [W02, W03]
+      aliases: [review]
+      notes: "W03 is on-demand recheck under W02; never adds a standalone top-level entrypoint."
+    - id: kdebug
+      assessment_codes: [W04]
+      aliases: [troubleshooting]
+    - id: community-delivery
+      assessment_codes: [W05]
+      aliases: [delivery, patch-delivery]
+  reusable_skills:
+    - id: ub-patch
+      aliases: [ub-patch-generate, ub-patch-validate]
+    - id: ub-compile
+      aliases: [kernel-verify]
+    - id: ub-deploy
+      aliases: [kernel-deploy-and-reset]
+    - id: init-after-iso-install
+      aliases: [init_after_ISO_install]
+    - id: openeuler-iso-install
+      aliases: []
+    - id: ub-commit-log-convert
+      aliases: []
+    - id: openeuler-auto-push
+      aliases: []
+    - id: ub-backport
+      aliases: []
+    - id: track-ub-community-commits
+      aliases: []
+
+config_schema:
+  global_config_file: config.json
+  project_config_file: .ubbot/project.json
+  schema_version: 1
+  precedence:
+    - explicit_project_disable_overrides_global_enable
+    - explicit_project_enable_overrides_global_default
+    - project_pinned_version_overrides_global_active_version
+    - missing_pinned_version_blocks_never_falls_back
+
+report_schema:
+  format: ubbot-report-v1
+  required_fields:
+    - format
+    - workflow_id
+    - assessment_id
+    - change_id
+    - status
+    - repo_commits
+    - steps
+    - findings
+    - unverified_items
+    - generated_at
+  allowed_statuses:
+    - passed
+    - failed
+    - blocked
+    - not_run
+    - not_applicable
+    - stale

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MulanPSL-2.0
+# Public Example Template 2: Conventional Commits -> openEuler Userspace Format
+template_id: conventional-to-userspace
+description: Converts conventional commit headers to openEuler userspace library format.
+title_format: "{module}: {summary}"
+field_mapping:
+  issue: issue_url
+  reference: issue_url
+required_fields:
+  - module
+  - summary
+  - issue_url
+strip_fields:
+  - Change-Id
+metadata_block:
+  - "Reference: {issue_url}"
+separator: "---"
+preserve_signoff: true
+preserve_patch_diff: true

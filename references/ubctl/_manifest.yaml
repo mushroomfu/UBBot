@@ -1,0 +1,22 @@
+module: ubctl
+display_name: UBCTL (Unified Bus FWCTL & CLI Management)
+source_repos:
+  kernel:
+    repo: openeuler/kernel
+    branch: OLK-6.6
+    paths: [drivers/fwctl/ub/, include/uapi/fwctl/ub_fwctl.h, include/uapi/fwctl/fwctl.h]
+    license_rule: GPL-2.0+
+    uapi_license_rule: "GPL-2.0+ WITH Linux-syscall-note"
+  userspace:
+    repo: openeuler/ubctl
+    branch: openEuler-24.03-LTS-Next
+    paths: [kernel_headers/]
+    license_rule: MIT
+    kernel_headers_license_rule: "GPL-2.0 WITH Linux-syscall-note"
+remote:
+  deploy:
+    available: false
+    reason: "Hardware EVB deployment disabled in Phase 1 public baseline"
+verification:
+  pre_dev_red_required: false
+  build_modes: [module]

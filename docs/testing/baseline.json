@@ -1,0 +1,139 @@
+{
+  "ubbot_source": "f5e9301d6ca5266f943b8ddfae22587db1d2e42b",
+  "snapshot": "297cf232736b329685f36726b58ea1ae6ea79d11",
+  "native_archive": {
+    "benchmark": "838174b34857a548044c5c15d26d90d522d41e8c",
+    "suite": "3fc2efe34569fd73b2c8a22e98e1322e4fd7ed5a8f6b53224264794e77166490",
+    "archive_sha256": "5428cbead8b7431fccb246a502a29981cffd1712d50c3c3bb1b0031c6905c703",
+    "accepted": {
+      "W01": 23,
+      "steps": 25,
+      "W05": 21
+    },
+    "negative": {
+      "missing": 20,
+      "duplicate": 20,
+      "wrong_role": 20,
+      "old_tree": 20,
+      "false_success": 20,
+      "wrong_config": 20
+    },
+    "official_eligible": false
+  },
+  "native_replays": 20,
+  "pilot": {
+    "requested": "cannbot/deepseek-v4.1-flash",
+    "served": "deepseek-v4-1-flash-261214",
+    "effort": "high",
+    "clients": {
+      "dsh": "0.3.0-rc.4",
+      "opencode": "1.2.25",
+      "claude": "2.1.278 (Claude Code)",
+      "codex": "codex-cli 0.155.0",
+      "zcode": "0.18.0",
+      "kimi": "2.1.1",
+      "agy": "1.6.1"
+    },
+    "verifier": "V6.16",
+    "suite": "e268629dc9ee1d57f88ebeee870bb1e299b9a5976e5e9ba6683df8949509bd7d",
+    "controls": {
+      "verified": 1287,
+      "negative": 1087
+    },
+    "mutations": {
+      "verified": 3687,
+      "cases": 517,
+      "missed": [],
+      "historical": 580
+    },
+    "fixed": {
+      "version": "V6.16",
+      "counts": {
+        "A": 15,
+        "B": 26,
+        "C": 25,
+        "D": 24
+      },
+      "v5_retained": 84,
+      "v5_lost": [
+        "A-SMOKE-opencode-W02",
+        "B-SMOKE-dsh-W02",
+        "B-SMOKE-opencode-W02",
+        "B-SMOKE-claude-W02",
+        "B-SMOKE-codex-W02",
+        "B-SMOKE-kimi-W02",
+        "C-SMOKE-opencode-W02",
+        "C-SMOKE-zcode-W02"
+      ],
+      "gains": 6,
+      "focus_restored": {
+        "W03": 3,
+        "W04": 2,
+        "W05": 1
+      },
+      "remains": {
+        "W02": 6,
+        "W04": 5
+      },
+      "always": 8,
+      "never": [
+        "SMOKE-dsh-W04",
+        "SMOKE-opencode-W02"
+      ],
+      "checks": {
+        "checks": 868,
+        "restored": 8,
+        "lost": 16
+      },
+      "cd": {
+        "pair": "CD",
+        "kept": 23,
+        "new": 1,
+        "lost": 2,
+        "neither": 9,
+        "agreement": 0.9142857142857143,
+        "retained": 0.92,
+        "regression": "SMOKE-claude-W02|SMOKE-opencode-W04",
+        "recovery": "SMOKE-opencode-W05"
+      }
+    },
+    "blocked_r33": [
+      {
+        "batch": "pilot49-1221-r33",
+        "probe": "DSH echo",
+        "upstream_status": 429,
+        "model_replies": 0,
+        "tokens": 0,
+        "elapsed_ms": 4125
+      },
+      {
+        "batch": "pilot49-1222-r33",
+        "probe": "DSH echo",
+        "upstream_status": 429,
+        "model_replies": 0,
+        "tokens": 0,
+        "elapsed_ms": 3813
+      }
+    ]
+  },
+  "evidence_sha256": {
+    "native_acceptance": "b5b5cec17dfefa8b9a4fc68f010dd59d7685f3ea554883d75979f50135e06cf9",
+    "fixed": "2d17f34738ae96d57ff4afd84838aeeec9beba36cc654ee1c77750469382b41b",
+    "history": "50b99b35badfbac6f8914286740c989a2637341167a652a42ec9e89ad5d62234",
+    "r25_to_r32": "5ea7625e30f4f770e2b90bec10ae03940a97426f517280b1cc6e277c872aca38",
+    "v616_release_lock": "0d78fe6411481d1cdf00091b80badc68fe82d2c9c9d5b0b342fcd659f9c322b7",
+    "independent_replay": "eff2c30ed6a358e63e0e5ffed15f56c1ef210f7b04906674f887f927509ffb35",
+    "prior_release_checks": "6582a6b7923d710364ebe77d7df034a1b021e0f1bf3a98c38cfa4066997d42d9"
+  },
+  "previous_validation": {
+    "ubbot_tests": 151,
+    "benchmark_tests": 320,
+    "channels": {
+      "git_head": "f5e9301d6ca5266f943b8ddfae22587db1d2e42b",
+      "managed_payload_files": 256,
+      "three_channel_parity": true,
+      "error_count": 0,
+      "version": "1.0.0-preview.1"
+    }
+  }
+}

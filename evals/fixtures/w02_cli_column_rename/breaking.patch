@@ -1,0 +1,7 @@
+diff --git a/cli_tool.py b/cli_tool.py
+--- a/cli_tool.py
++++ b/cli_tool.py
+@@ -3,2 +3,2 @@
+ def format_csv_row(name: str, duration_ms: int) -> dict:
+-    return {"task": name, "duration_ms": duration_ms}
++    return {"task": name, "duration": duration_ms}

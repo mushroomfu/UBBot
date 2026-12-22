@@ -1,0 +1,36 @@
+{
+  "name": "@ubbot/cli",
+  "version": "1.0.0-preview.1",
+  "description": "UBBot — Unified Bus (UB) AI collaborative engineering workflows, agents, public skills, and 7-client installer",
+  "license": "MulanPSL-2.0",
+  "bin": {
+    "ubbot": "bin/ubbot.js"
+  },
+  "files": [
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSES",
+    "README.md",
+    "CONTRIBUTING.md",
+    "GOVERNANCE.md",
+    "OWNERS.yaml",
+    "bin",
+    "installer",
+    "catalog",
+    "workflows",
+    "agents",
+    "skills",
+    "references",
+    "engines",
+    "evals/fixtures",
+    "evals/compat_baseline",
+    "!**/__pycache__",
+    "!**/*.pyc"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "prepublishOnly": "node installer/guard-no-publish.js"
+  }
+}

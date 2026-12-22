@@ -1,0 +1,101 @@
+# _manifest.yaml — 模块清单模板（typed，机器可读）
+# 复制到 references/<module>/_manifest.yaml 后按模块填充。
+# 差异全部在 reference + 本文件；禁止引入模块专属 execution skill 作为目标依赖。
+# lint 用 yaml.safe_load 做结构校验；artifact/gate/adapter 闭合见 _shared/catalog.yaml。
+
+module: "<module-id>"              # 规范化 id（合法值见 skills/ub-workflow/routing.md）；填真值时替换占位
+                                   # aliases 归 skills/ub-workflow/routing.md 唯一真相源，不写这里
+code_roots:
+  - "<path/in/kernel/tree/>"
+
+behavior_root: behavior/              # 可选；当前行为契约根目录，相对 references/<module>/
+
+phase_references:                  # 每阶段注入哪些 references/<module>/ 文件
+  requirement: [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  design:  [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md, stc-conventions.md]
+  develop: [code-paths.md, api.md, conventions.md, spec-protocol.md]
+  test:    [test-conventions.md, verification-matrix.md, api.md]
+  review:  [conventions.md, spec-protocol.md, verification-matrix.md]
+  patch:   [conventions.md]
+
+crosscut_references: [workflow-policy.md, failure-modes.md]
+
+# 机读执行策略：让"子步骤启用 + 执行顺序"可静态校验（lint 据 _shared/catalog.yaml）
+execution_policy:
+  test_timing: [post-dev, regression]    # ub-ut 调用时机；TDD 模块加 pre-dev（RED 先行）
+  ut_protocol: per-case-recompile        # catalog.ut_protocols 之一
+  enabled_substeps:                       # 必须含 catalog.required_substeps；按模块增删可选项
+    requirement: [retrieve-learning, preserve-request, clarify, impact-analysis, spec-basis]
+    design:      [architecture, functional, interface, data-structures, stc]
+    develop:     [implement, spec-helper, format, task-breakdown, compile]
+    # test: UT only — coverage/run stay here (not in compile 子步骤)
+    test:        [ut-gen, mock, run, coverage, regression]
+    # compile 是 develop 子步骤 — 由 ub-develop subagent 内部执行（ub-compile skill）
+    review:      [code-review, completeness, correctness, coherence, spec-review, static-check, maintainer-review]
+    patch:       [generate, validate]
+    closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning, history, learnings]
+    collaboration: [decision-discussion, challenge-review, multi-agent-routing]
+
+  # Optional escape hatch for review substeps. Do not use when the substep can run.
+  # `cvo_emergency_bypass` requires approver: co-creator.
+  # review_substep_disabled:
+  #   coherence:
+  #     reason: behavior_spec_absent
+  #     approver: <cat-handle-or-cvo>
+  #     issue_ref: <link-or-id>
+
+# verification：typed verification，由通用 ub-ut / ub-compile 执行。runner 是 discriminated union：
+#   kind=command      -> 必填 argv: [...]（非空 list）
+#   kind=script       -> 必填 path: <repo 内脚本>（非空 string）
+#   kind=shared-skill -> 必填 entry: <catalog.shared_adapters 之一>
+#   location: local | remote ；location=remote -> 必填 env_ref（非空）
+#   phase: test | develop — 声明该 verification 项归属 test 阶段还是 develop 阶段（compile 子步骤）
+verification:
+  - id: module-ut
+    required: true                          # 必须 bool
+    phase: test
+    runner:
+      kind: shared-skill
+      location: remote
+      entry: "<shared-build-adapter>"        # allowlist（见 catalog.shared_adapters）；禁模块专属 skill
+      env_ref: "<build-env-id>"
+    expected_artifacts: [test_report]
+  - id: kernel-module-build
+    required: true
+    phase: develop
+    runner:
+      kind: shared-skill
+      location: local
+      entry: ub-compile
+    expected_artifacts: [compile_report]
+
+artifact_overrides: {}
+
+# 可选 delivery —— manifest 只声明【能力 available】，不持久化【运行授权】。
+# 实际执行由单次 invocation 显式 opt-in 控制；deploy 是 live 操作，额外 requires_user_confirm。
+# remote.compile 与 verification[kernel-module-build] 均走 ub-compile：
+#   前者声明"支持远程编译"能力，后者是 develop 阶段 compile 子步骤必跑项。
+remote:
+  compile:
+    available: false              # 能力声明（可 true）：本模块是否支持远程整包编译
+    adapter: "ub-compile"
+    inputs: [patch, detailed_design]
+    outputs: [compile_report]
+    gate: { id: compile-pass, type: verification-gate }
+  deploy:
+    available: false              # 能力声明（可 true）
+    requires_user_confirm: true   # available=true 时，每次执行（装RPM/切boot/重启）必须用户确认
+    adapter: "<delivery-deploy-adapter>"
+    inputs: [rpm]
+    outputs: [deploy_verify]
+    gate: { id: deploy-ok, type: post-verify }
+
+# deploy adapter 尚未抽取时：真实 manifest 必须删除未启用 deploy 段，不得保留 <...> 占位。
+# compile 段已对齐 ub-compile，真实 manifest 可直接设 available: true 使用。
+# canary verification 可先使用 kind=command 或 kind=script 的真实 runner。
+
+compatibility:                    # 迁移桥：目标态必须 null
+  legacy_adapter: null            # 非 null 时必须配 exit_condition（防迁移桥永久化）
+  # 迁移期示例：
+  #   legacy_adapter: <legacy-module-skill>
+  #   exit_condition: "公共 shared-build-adapter 抽取完成后移除"

@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MulanPSL-2.0
+# Public Example Template 1: Issue-Tracker Style -> openEuler Kernel Submission Format
+template_id: issue-to-openeuler-kernel
+description: Converts generic issue-prefixed commit logs to openEuler kernel submission format.
+title_format: "[{branch_tag}] {module}: {summary}"
+field_mapping:
+  issue: issue_url
+  bugzilla: issue_url
+required_fields:
+  - branch_tag
+  - module
+  - summary
+  - category
+  - issue_url
+strip_fields:
+  - Change-Id
+  - Internal-Team
+metadata_block:
+  - "Category: {category}"
+  - "Issue: {issue_url}"
+separator: "----------------------------------------------------"
+preserve_signoff: true
+preserve_patch_diff: true

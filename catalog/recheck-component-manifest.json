@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "component": "ubbot-public-recheck",
+  "version": "1.0.0-preview.1",
+  "license": "MulanPSL-2.0",
+  "source_repo": "ub_sdk/logic-vuln-pipeline",
+  "source_commit": "4a8896fd1737ec19340ec2c1f268f3cb8ac06ffb",
+  "consolidated_from": "ub_sdk/logic-second-review@246ddf6f77648488f1cfb908916b813fa9f544cb",
+  "requires_private_repo": false,
+  "files": {
+    "engines/recheck_component.py": "67e56511c230628eb8fe82cd94aa2d712309e1284e1013034a5d7b12f3f4535e",
+    "engines/recheck_sources.py": "fef992dc071bc738a38ae15fae875a884adae77453bc6329c9b0b95c5949c132",
+    "skills/code-review/recheck/SKILL.md": "8750eab5b8573c9efbbb5c20b0f480d73b23ea0df6fe95e0cddeec006c394e0c"
+  }
+}

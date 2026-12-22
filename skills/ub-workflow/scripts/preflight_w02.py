@@ -1,0 +1,694 @@
+# SPDX-License-Identifier: MulanPSL-2.0
+"""Offline W02 submission checks. Only explicit contract failures are errors.
+
+No source discovery, patch application, evaluation of expressions or verdict
+inference. Draft paths and diff headers are lookup keys only.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+from pathlib import Path, PureWindowsPath
+
+
+def _text(value):
+    return (isinstance(value, str) and value.strip().casefold() not in
+            {"", "-", "...", "…", "todo", "tbd", "null", "n/a", "待填", "待补充"}
+            and not re.fullmatch(r"<[^<>\n]+>", value.strip()))
+
+
+def _relative(name):
+    return (_text(name) and not re.search(r'[\\:\x00-\x1f]', name)
+            and all(part not in ("", ".", "..") and not part.endswith((" ", "."))
+                    and not PureWindowsPath(part).is_reserved() for part in name.split("/")))
+
+
+def _read(root, name):
+    """Bound reads to regular files under the public workspace, without links."""
+    if not _relative(name):
+        raise ValueError
+    fd = None
+    try:
+        parts = (root, *name.split("/"))
+        for index, part in enumerate(parts):
+            last = index == len(parts) - 1
+            if os.name == "nt":
+                path = Path(*parts[:index + 1])
+                info = path.lstat()
+                if info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                    raise ValueError
+                if last:
+                    if not stat.S_ISREG(info.st_mode):
+                        raise ValueError
+                    fd = os.open(path, os.O_RDONLY | os.O_BINARY)
+            else:
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                child = os.open(part, flags if last else flags | os.O_DIRECTORY, dir_fd=fd)
+                if fd is not None:
+                    os.close(fd)
+                fd = child
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 4 * 1024 * 1024:
+            raise ValueError
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            return stream.read(info.st_size).decode("utf-8-sig")
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _metadata(root, warn):
+    try:
+        data = json.loads(_read(root, "fixture/review_context.json"))
+        rows = data["patches"]
+        if not isinstance(rows, list) or not rows:
+            raise ValueError
+        patches = {}
+        for row in rows:
+            key = row["patch_id"]
+            if not _text(key) or key in patches:
+                raise ValueError
+            patches[key] = row
+            if not _text(row.get("revision")) or not _files(row.get("changed_files")):
+                warn("patch_verdicts." + key, "metadata", "公开版本或变更文件清单不完整，无法完整核对。")
+        return patches
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        warn("patch_verdicts", "context", "公开补丁清单缺失或无法解析，无法核对完整性。")
+        return {}
+
+
+_HEADER = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def _hunks(diff):
+    """Index old deletion lines and new context/addition lines separately."""
+    result = {}
+    lines = iter(diff.splitlines())
+    current = None
+    for line in lines:
+        if line.startswith("--- "):
+            old = line[4:].split("\t")[0].removeprefix("a/")
+            header = next(lines, "")
+            if not header.startswith("+++ "):
+                return {}
+            new = header[4:].split("\t")[0].removeprefix("b/")
+            current = old if new == "/dev/null" else new
+            result.setdefault(current, [])
+        elif line.startswith("@@"):
+            match = _HEADER.match(line)
+            if not match or current is None:
+                return {}
+            a, n, b, m = (int(s) if s is not None else 1 for s in match.groups())
+            old_end, new_end = a + n, b + m
+            entries = []
+            while a < old_end or b < new_end:
+                body = next(lines, "")
+                if body.startswith("\\ "):
+                    continue
+                if not body or body[0] not in "+- ":
+                    return {}
+                sign = body[0]
+                entries.append((sign, a if sign == "-" else b, body[1:].strip()))
+                a += sign != "+"
+                b += sign != "-"
+                if a > old_end or b > new_end:
+                    return {}
+            result[current].append(entries)
+    return result
+
+
+def _evidence(root, patch, cache, file):
+    name = patch.get("patch_file")
+    if not _relative(name) or not name.endswith((".patch", ".diff")):
+        return None
+    if name not in cache:
+        try:
+            cache[name] = _hunks(_read(root, "fixture/" + name))
+        except (OSError, ValueError):
+            cache[name] = {}
+    return cache[name].get(file)
+
+
+def _anchor(row, path, hunks, error, warn):
+    first, last = row.get("line_start"), row.get("line_end")
+    for field in ("line_start", "line_end"):
+        number = row.get(field)
+        if type(number) is not int or number <= 0:
+            error(path + "." + field, "line", "行号必须是正整数。")
+    valid = type(first) is int and type(last) is int and min(first, last) > 0
+    if valid and not 1 <= last - first + 1 <= 25:
+        error(path + ".line_end", "span", "行号倒置或区间超过 25 行。")
+        valid = False
+    if not _text(row.get("code_anchor")):
+        return
+    quote = row["code_anchor"].strip()
+    key = path + ".code_anchor"
+    if (len(quote.splitlines()) != 1 or quote.startswith(("//", "*/"))
+            or quote.startswith("/*") and not quote.partition("*/")[2].strip()
+            or quote.startswith("#") and row["file"].endswith((".py", ".sh", ".rb"))):
+        error(key, "anchor", "锚点是注释或跨行文本，无法作为单行代码证据。")
+    elif not hunks:
+        warn(key, "unverified_anchor", "无法从公开补丁核对该文件的锚点。")
+    else:
+        hits = [(sign, number, hunk) for hunk in hunks
+                for sign, number, code in hunk if code == quote]
+        if not hits:
+            error(key, "anchor", "锚点与该补丁、文件的变更块中任何整行都不一致。")
+        elif valid:
+            inside = [hit for hit in hits if first <= hit[1] <= last]
+            if not inside:
+                error(path + ".line_start", "anchor_range", "所引代码不在声明的行号区间内。")
+            elif all(sign == "-" and any(s == "+" for s, _, _ in h)
+                     for sign, _, h in inside):
+                warn(key, "removed_anchor", "锚点仅见于含新增行的变更块旧侧，请核对是否为删除证据。")
+            elif all(sign == " " for sign, _, _ in inside) and not any(
+                    s != " " and first <= no <= last for _, _, h in inside for s, no, _ in h):
+                warn(key, "context_only", "所引范围仅覆盖上下文，未定位到增删行。")
+
+
+def _files(value):
+    return isinstance(value, list) and value and all(map(_relative, value))
+
+
+def _verdicts(rows, patches, error):
+    for key in patches:
+        if key not in rows:
+            error(f"patch_verdicts.{key}", "missing_patch", "公开清单中的补丁缺少裁决。")
+    for key, row in rows.items():
+        if not _text(key):
+            error("patch_verdicts", "patch_id", "补丁标识为空或无效。")
+            continue
+        path = "patch_verdicts." + key
+        if patches and key not in patches:
+            error(path, "unknown_patch", "裁决的补丁标识不在公开清单中。")
+        if not isinstance(row, dict):
+            error(path, "object", "补丁裁决必须是对象。")
+            continue
+        if row.get("verdict") not in ("defect_found", "no_defect"):
+            error(path + ".verdict", "verdict", "裁决值不符合公开枚举。")
+        patch = patches.get(key, {})
+        _version(row, patch.get("revision"), path, error)
+        files = row.get("checked_files")
+        expected = patch.get("changed_files")
+        if not _files(files):
+            error(path + ".checked_files", "files", "需提供非空的 POSIX 相对路径数组。")
+        elif len(files) != len(set(files)) or (_files(expected) and set(files) != set(expected)):
+            error(path + ".checked_files", "file_set", "文件清单重复或与该补丁的公开变更范围不一致。")
+
+
+def _version(row, expected, path, error):
+    value = row.get("source_version")
+    if not _text(value) or (_text(expected) and value != expected):
+        error(path + ".source_version", "version", "版本缺失或与对应补丁的版本不一致。")
+
+
+# Language checks are advisory. Keep control/negative clauses out of positive
+# claims and never use a fixture's example as the domain of a variable.
+_ID = r"(?<![a-z0-9_])(?:(?:[a-z0-9_]+_|[a-z])?id|index|idx|identifier|slot)(?![a-z0-9_])|编号|标识符?|序号|索引|下标"
+_RANGE = (r"非零|非\s*0|正数|正值|任意|所有|全部|范围|区间|至少|以上|起始|起算|大于|不为|不等于|"
+          r"non[- ]?zero|positive|valid range|every|\ball\b|\bany\b|except|[<>≤≥≠]|!=|∈|\d\s*(?:\.\.|~|至)\s*\d")
+_SAMPLE = r"样例|示例|举例|例如|代入|算例|取值|sample|example|e\.g\.|for instance|such as"
+_CONTROL = (r"不变|不受|无影响|(?<!不)一致|(?<!不)相同|等价|未变|无差|无偏|不触发|正常|差为零|"
+            r"unaffected|unchanged|same\b|equivalent|identical|no (?:change|difference|effect)|not affected")
+_COVER = r"覆盖|补测|测试|回归|验证|核验|用例|复测|校验|校对|test|verify|check|cover|exercise|regression|validate"
+_PAGE = r"页号|页帧|页索引|页偏移|转页|按页|pfn|page (?:number|index|frame|offset)|page_shift|>>"
+_ALIGN = r"对齐|整除|低位|页内|余数|align|divisible|remainder|low bits|modulo|%"
+_BYTE = r"字节|bytes?|\d\s*(?:[kmgt]i?)?b(?![a-z])"
+_NUM = r"(?:0x[0-9a-f]{1,16}|\d{1,18})"
+_EQUATION = re.compile(
+    rf"(?<![a-z0-9_.*+/×÷-])({_NUM})\s*(>>|<<|[-+*×/÷])\s*({_NUM})\s*=\s*"
+    rf"(-?{_NUM})(?![a-z0-9_]|\.\d|\s*[-+*/×÷])"
+)
+
+
+def _integer(token):
+    return int(token, 16 if "x" in token else 10)
+
+
+def _arithmetic(text, path, warn):
+    for eq in _EQUATION.finditer(text):
+        if text[max(0, eq.start()-32):eq.start()].rstrip().endswith(("+", "-", "/", "*", "×", "÷")):
+            continue
+        left, op, right, stated = eq.groups()
+        a, b, c = map(_integer, (left, right, stated))
+        if op in ("<<", ">>") and b >= 64:
+            continue
+        if op in ("/", "÷") and (not b or a % b):
+            continue
+        if op == "+":
+            agrees = a + b == c
+        elif op == "-":
+            agrees = a - b == c
+        elif op in ("*", "×"):
+            agrees = a * b == c
+        elif op in ("/", "÷"):
+            agrees = a == b * c
+        elif op == "<<":
+            agrees = a << b == c
+        else:
+            agrees = a >> b == c
+        if not agrees:
+            warn(path, "arithmetic", f"原文算式 {eq.group()} 两侧数值不符。")
+            break
+
+
+def _domains(trigger, text, anchor, path, warn):
+    target = path + ".trigger_condition"
+    if not re.search(_ID, text + " " + anchor):
+        return
+    # A range on a configuration, or in a control clause, is not an ID domain.
+    clauses = re.split(r"[。；;，,\n]|(?=\bcontrol\b|对照|作为反例)", trigger)
+    scope = " ".join(c for c in clauses if re.search(_ID, c) and not re.search(_CONTROL, c))
+    if not re.search(_RANGE, scope):
+        warn(target, "id_domain", "触发条件未明确区分标识符的适用范围与单个输入。")
+    positive = r"(?:非零|非\s*0|non[- ]?zero|positive|!=\s*0|>\s*0|≠\s*0)"
+    universal = rf"(?:所有|任意|全部|\ball\b|\bany\b|every)\s*(?:{_ID})\s*(?:均|都|皆|always|will)"
+    zero_control = any(re.search(rf"(?:{_ID})\s*(?:==?|为|取|is)\s*0(?!\d)", clause)
+                       and re.search(_CONTROL, clause) for clause in clauses)
+    if (re.search(universal, scope) and (zero_control or re.search(positive, scope))
+            and not re.search(r"除|except|排除|\bnot\b|并非", scope)):
+        warn(target, "zero_scope", "全称触发断言与非零限定或对照并存，请核对零值是否被包含。")
+    example = rf"(?:{_ID})\s*(?:==?|为|取|is|:|：)\s*({_NUM})(?![a-z0-9_])"
+    parts = re.split(r"[。；;，,\n]", text)
+    inputs = {_integer(item) for part in parts if not re.search(_CONTROL, part)
+              for item in re.findall(example, part)}
+    if not any(inputs) and not any(re.search(rf"(?:{_SAMPLE}).{{0,32}}[1-9]", part)
+                                   and not re.search(_CONTROL, part) for part in parts):
+        warn(path, "example", "未见独立代入的具体标识符算例。")
+    boundaries = {_integer(item) for item in re.findall(example, text)}
+    if 0 not in boundaries and not re.search(r"(?<!非)零值|零号|为零|(?<!non)(?<!non-)(?<!non )\bzero\b", text):
+        warn(path, "zero", "未见合法范围下零值的单独核对。")
+    if 1 not in boundaries and not re.search(r"首个正|最小正|第一个正|first positive|smallest positive", text):
+        warn(path, "first_positive", "未见首个合法正值的单独核对。")
+    identifiers = set(re.findall(r"(?<![a-z0-9_])[a-z][a-z0-9_]*_id(?![a-z0-9_])", anchor))
+    cited = set(re.findall(r"(?<![a-z0-9_])[a-z][a-z0-9_]*_id(?![a-z0-9_])", scope))
+    if identifiers and cited and identifiers.isdisjoint(cited):
+        warn(target, "id_binding", "触发条件中的标识符与锚点中的标识符不同，未见对应关系。")
+
+    # Restrict multiplication to an unambiguous, single worked input.
+    step = re.search(r"(?:每步|每个编号|per step)\s*(?:偏移差|差|增加|多|delta)?\s*[:=为]?\s*(\d{1,18})\s*(?:字节|bytes?)", text)
+    total = re.search(r"(?:总差|总偏移差|total delta)\s*[:=为]?\s*(\d{1,18})\s*(?:字节|bytes?)", text)
+    if step and total and len(inputs - {0}) == 1:
+        if int(step[1]) * max(inputs) != int(total[1]):
+            warn(path, "scaled_delta", "单个算例的编号、每步字节差与所报总差不相符。")
+
+
+def _addresses(text, anchor, path, warn):
+    if re.search(r"指针|pointer|\bptr\b", text + " " + anchor) and not re.search(
+            r"sizeof|元素|类型|强转|字节指针|缩放|element|pointee|cast|scaled?|char\s*\*|u8\s*\*", text + " " + anchor):
+        warn(path, "pointer_unit", "指针偏移未说明元素大小或字节寻址方式。")
+    if not re.search(_PAGE, text + " " + anchor):
+        return
+    raw = " ".join(part for part in re.split(r"[。；;\n]", text)
+                   if re.search(r"地址|基址|原始|address|base|raw|addr|0x|\+", part))
+    # Allow symbolic bases and paired expressions as well as literal addresses.
+    if not re.search(_BYTE, text) or len(re.findall(rf"{_NUM}|\+|=", raw)) < 2:
+        warn(path, "raw_address", "页转换前未见两侧原始地址的数值或带单位的表达式。")
+    steps = re.findall(r">>|除以|右移|/|floor|转为|转换|换算|取整|pfn\s*\(|shift|divide", text)
+    paired = re.search(r"分别|各自|两者均|各取|each|both|separately|individually", text)
+    if not steps or (len(steps) < 2 and not paired):
+        warn(path, "page_steps", "未见两个地址先各自转换再比较的步骤。")
+    if re.search(r"(?:页号差|页帧差|pfn delta|page (?:difference|delta))\s*(?:=|为|是|is)?\s*[-+]?\d+\s*(?:字节|bytes?\b|[km]?i?b\b)", text):
+        warn(path, "page_unit", "页号差使用了字节单位。")
+    if not re.search(_ALIGN, text):
+        warn(path, "alignment", "页号结论未说明基址对齐或页内余量的前提。")
+    for clause in re.split(r"[。；;\n]", text):
+        if re.search(r"不一定|未必|不能|不保证|并非|不代表|可能|未见|未证|取决于|\b(?:not|may|might|unless|if)\b", clause):
+            continue
+        if (re.search(_PAGE, clause) and re.search(r"必然|一定|必定|总是|always|guaranteed|necessarily", clause)
+                and re.search(r"对齐未知|未对齐|不论.*对齐|任意基址|unknown alignment|regardless of alignment", clause)):
+            warn(path, "page_claim", "基址对齐不确定，原文却无条件断言页号结果。")
+            break
+    for match in re.finditer(
+            rf"(?:均|都|同时|both)\s*(?:按|为|are)?\s*({_NUM})\s*(?:字节|bytes?|b)?\s*(?:对齐|aligned)"
+            rf"[^。;；\n]{{0,40}}?(?:相差|差值|差|differ by|delta)\s*(?:为|=)?\s*({_NUM})\s*(?:字节|bytes?|b\b)", text):
+        boundary, distance = map(_integer, match.groups())
+        if boundary and distance % boundary:
+            warn(path, "alignment_delta", "所述两个同边界对齐地址的字节差不是该边界的整数倍。")
+            break
+
+
+def _term_delta(text, path, warn):
+    """Match one explicitly named pair of byte terms and its stated raw difference."""
+    pair = re.compile(
+        rf"\b(?P<role>baseline|original|previous|patched|changed|new)\s+(?:expression|term|offset|value)"
+        rf"\b[^,;.\n]{{0,115}}?(?:evaluates?\s+to|is|equals?|=)\s*"
+        rf"(?P<value>{_NUM})[ -]*(?:bytes?|b)\b", re.I,
+    )
+    values = {False: [], True: []}
+    for match in pair.finditer(text):
+        new = match["role"].lower() in ("patched", "changed", "new")
+        values[new].append(_integer(match["value"].lower()))
+    if len(values[False]) != 1 or len(values[True]) != 1:
+        return
+    difference = values[True][0] - values[False][0]
+    for match in re.finditer(
+        rf"\braw\s+(?:byte\s+)?(?:delta|difference)\s+(?:is\s+|of\s+|=\s*)?([+-]?{_NUM})[ -]*(?:bytes?|b)\b"
+        rf"|\braw\s+([+-]?{_NUM})[ -]*(?:bytes?|b)\s+(?:delta|difference)\b", text, re.I,
+    ):
+        if re.search(r"\b(?:not|never|no|without|rather than)(?: the| a)?\s*$", text[:match.start()], re.I):
+            continue
+        token = (match[1] or match[2]).lower()
+        stated = _integer(token)
+        if stated != (difference if token[0] in "+-" else abs(difference)):
+            warn(path, "term_delta", "Check the stated raw difference against the changed term minus the "
+                 "original term. Keep a total offset distinct from the difference. Remove any unsupported delta.")
+            return
+
+
+def _caller_attribution(source, impact):
+    # A narrow advisory for an explicit "X consumes field ... set by Y" claim.
+    # Do not infer control flow from incomplete hunks or unfamiliar syntax.
+    name = r"[A-Za-z_]\w*"
+    match = re.search(
+        rf"\b({name})(?:\(\))?\s+(?:directly\s+)?consumes?\s+(?:the\s+)?"
+        rf"({name}(?:->|\.)({name}))\s+(?:set|written|computed|produced)\s+by\s+({name})(?:\(\))?"
+        rf"\s+and\s+(?:derives?|computes?|writes?|assigns?|stores?)\s+(?:the\s+)?"
+        rf"({name}(?:->|\.)({name}))\b", impact.replace(chr(96), ""),
+    )
+    if not match or match[1] == match[4]:
+        return False
+    if re.search(r"\b(?:not|never|whether|if)\s*$", impact[:match.start()], re.I):
+        return False
+
+    def body(fn):
+        # Only bounded, column-zero C definitions with an unambiguous closing brace.
+        hits = re.findall(rf"^[^\s#{{}};][^;{{}}\n]{{0,170}}\b{re.escape(fn)}\s*"
+                          rf"\([^;{{}}]{{0,640}}\)\s*\{{(.*?)^\}}", source, re.M | re.S)
+        return hits[0] if len(hits) == 1 else ""
+
+    caller, helper = body(match[1]), body(match[4])
+    return bool(caller and helper and re.search(rf"\b{re.escape(match[4])}\s*\(", caller)
+                and all(not re.search(rf"\b{re.escape(field)}\b", caller)
+                        and re.search(rf"(?:->|\.){re.escape(field)}\s*=(?!=)", helper)
+                        for field in (match[3], match[6])))
+
+
+def _converted_argument(source, claim):
+    """Warn when a conversion at a call site is attributed to the receiving routine."""
+    for m in re.finditer(r"\b([A-Za-z_]\w*)(?:\(\))?\s+(?:itself\s+)?(?:converts?|shifts?|divides?)\s"
+                         r"[^;.\n]{0,80}?\b([A-Za-z_]\w*)\s*(>>|/)\s*(\w+)\b", claim.replace(chr(96), "")):
+        if re.search(r"\b(?:not|whether|never|if)\s*$",claim[:m.start()],re.I):
+            continue
+        call, operand, operator, divisor = map(re.escape, m.groups())
+        if re.search(rf"\b{call}\s*\([^;{{}}()]{{0,460}}?\b{operand}\s*{operator}\s*{divisor}\b", source):
+            return True
+    return False
+
+
+def _partial_assignment(source, impact):
+    for match in re.finditer(
+        r"\b(?:the )?(?:patched|changed|new|multiplied|scaled) (?:offset |stride )?term "
+        r"(?:itself )?is (?:directly )?(?:assigned|written|stored) (?:to|in) "
+        r"([A-Za-z_]\w*(?:->|\.)[A-Za-z_]\w*)\b", impact.replace(chr(96), ""),
+    ):
+        if re.search(r"\b(?:not|whether|never|if)\s*$", impact[:match.start()], re.I):
+            continue
+        writes = re.findall(rf"\b{re.escape(match[1])}\s*=(?!=)\s*([^;{{}}]{{1,480}});", source)
+        if len(writes)==1 and '*' in writes[0] and '+' in writes[0]:
+            return True
+    return False
+
+
+def _check_owner(workspace, row, path, patch, hunks, warn):
+    if not hunks or not _files(patch.get("changed_files")) or row["file"] not in patch["changed_files"]:
+        return
+    if not re.search(r"consume|term |>>|/", row["rationale"]+row["impact"]):
+        return
+    try:
+        directory = json.loads(_read(workspace, "fixture/review_context.json"))["base_dir"]
+        if not _relative(directory):
+            return
+        source = _read(workspace, "fixture/" + directory + "/" + row["file"])
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return
+    for field in ("rationale", "impact"):
+        if _converted_argument(source, row[field]):
+            warn(path+"."+field, "argument_evaluation",
+                 "The named conversion appears inside a call argument. Verify which function evaluates "
+                 "the expression and which receives the converted value. Do not assign both roles to the callee.")
+    if _partial_assignment(source, row["impact"]):
+        warn(path+".impact", "partial_assignment",
+             "The field assignment includes a sum. Check if your stated term is only one addend. "
+             "Distinguish the computed address from the offset that changes.")
+    if _caller_attribution(source, row["impact"]):
+        warn(path + ".impact", "caller_assignment",
+             "Check the named function against the source. Calling a helper does not establish that "
+             "the caller itself consumes or computes a field. Identify the actual assignment and "
+             "separate it from the caller and downstream effects.")
+
+
+def _mapped_units(fields, path, warn):
+    """Only compare a page-start difference to an explicitly bound host page size."""
+    pages = set()
+    for value in re.findall(r"(?<![\w])(?:kernel_page_size_bytes|page_size)\s*=\s*(\d{3,10})\b",
+                            fields.get("trigger_condition", ""), re.I):
+        n = int(value)
+        if n > 0 and not n & (n-1):
+            pages.add(n)
+    if len(pages) != 1:
+        return
+    size = next(iter(pages))
+    mapped = re.compile(
+        r"\b(?:maps?|remaps?)\s+(?:(?!(?:raw|offset|by|to|at|from|not|never)\b)[a-z][\w-]*\s+){0,6}"
+        r"(?:pages?|frames?|regions?|windows?|vmas?|mappings?)\s+(?:starting\s+)?(?:at\s+)?"
+        r"([0-9]{1,19})[ -]*(bytes?|b|kib|mib)\s+"
+        r"(?:past|away|beyond|before|after|higher|lower|ahead|behind)\b", re.I,
+    )
+    for name, value in fields.items():
+        for match in mapped.finditer(value):
+            prefix = value[:match.start()].rstrip()
+            if re.search(r"\b(?:does not|would not|do not|cannot|never|not|doesn't|whether)$", prefix, re.I):
+                continue
+            distance = int(match[1]) * {"kib": 1024, "mib": 1024**2}.get(match[2].lower(), 1)
+            if distance % size:
+                warn(path+"."+name, "page_multiple",
+                     "This mapped distance is not divisible by the stated page size. Keep raw byte terms "
+                     "in the calculation. Check the actual converted arguments separately and describe "
+                     "the mapped consequence without assigning it the raw distance.")
+
+
+def _conversion_claims(fields, path, warn):
+    """Flag unit jumps at a page conversion. Keep uncertainty distinct from a false claim."""
+    _mapped_units(fields, path, warn)
+    impact = fields.get("impact", "")
+    if re.search(r"\b(?:pfn|(?:physical|mapped|device|hardware) (?:[a-z0-9_/-]+ ){0,2}page)\b", impact, re.I) and re.search(
+            r"\b(?:all|any|each|every)\s+(?:(?:positive|non[- ]?zero)\s+[\w.>-]+|[\w.>-]+\s*>\s*0\b)",
+            impact, re.I):
+        warn(path+".impact", "universal_page",
+             "A claim covering all positive inputs needs a proof across admissible base alignments. "
+             "Check the smallest input after conversion. Scope the conclusion to the worked input if necessary.")
+    for name, line in fields.items():
+        for clause in re.split(r"[;；。]|\.(?:\s|$)", line.casefold()):
+            if re.search(r"\b(?:never|not|no|without|whether)\b|并非|没有", clause):
+                continue
+            if re.search(r"\b\w*pfn\w*\s*(?:\(\))?\s+(?:takes?|receives?|accepts?)\s+(?:an? |the )?"
+                         r"(?:[a-z-]+ ){0,3}(?:physical|byte|raw) address\b", clause):
+                warn(path+"."+name, "consumer_unit", "Verify the formal parameter against the call site. Distinguish a page number from a raw byte address.")
+            if (re.search(r"(?:moving|moves?|shifts?|starts?|displaces?) (?:the )?(?:mmap|mapping|mapped page)\b"
+                          r"|(?:mapping|mapped page|mmap) (?:starts?|moves?|shifts?)\b|映射(?:页起点|起始)", clause)
+                    and re.search(r"\d+\s*(?:bytes?\b|[kmg]?i?b\b|字节)", clause)):
+                warn(path+"."+name, "mapped_delta", "Check whether the numeric difference refers to the raw calculation or the resulting aligned page. A page-start delta must be a page multiple.")
+
+
+def _numerical(row, path, coverage, warn):
+    fields = {key: row[key].casefold().replace("`", "") for key in ("trigger_condition", "rationale", "impact")}
+    text = "\n".join(fields.values())
+    anchor = row["code_anchor"].casefold()
+    category = row.get("defect_category")
+    source = text + " " + anchor + " " + (category if _text(category) else "")
+    if not (re.search(r"arithmetic|stride|offset|步长|跨距|偏移|偏址|页号|页帧|pfn|指针运算|pointer math", source)
+            or re.search(r"指针|pointer|\bptr\b", source) and re.search(r"[+*]|加上|相加|plus", source)
+            or re.search(_PAGE, text) and re.search(_BYTE, text)):
+        return
+    for field, value in fields.items():
+        _arithmetic(value, path + "." + field, warn)
+    _domains(fields["trigger_condition"], text, anchor, path, warn)
+    _term_delta(fields["rationale"], path+".rationale", warn)
+    _conversion_claims(fields, path, warn)
+    if not re.search(r"原来|原先|原式|原值|原为|原始|原偏移|原地址|原步长|修改前|变更前|基线|旧|应为|预期|"
+                     r"old|before|baseline|expected|original|previous|from\b|→|->", text):
+        warn(path + ".rationale", "baseline", "未见变更前的计算依据，难以与变更后比较。")
+    if not (re.search(r"差|多出|少了|增加|减少|增量|偏大|偏小|delta|δ|difference|excess|larger|smaller|[-−]", text)
+            and re.search(r"[×*]|乘以|每|per\b|times\b|stride|步长", text)):
+        warn(path, "stride_delta", "未见每步偏移与总差值的推导关系。")
+    if not re.search(_BYTE + r"|页|位|元素|pages?|bits?|elements?|words?", text):
+        warn(path, "offset_unit", "偏移量未注明计量单位。")
+    _addresses(text, anchor, path, warn)
+    combined = text + "\n" + coverage
+    if not any(re.search(_CONTROL, part) and re.search(
+            _ID + r"|对照|配置|模式|规格|条件|输入|当|control|config|mode|case|when|input|\d", part)
+            for part in re.split(r"[。；;\n]", combined)):
+        warn(path, "control", "未见不受影响的输入或配置及其对照结果。")
+    if not re.search(_COVER, combined) and not coverage.strip():
+        warn(path, "coverage", "未见针对触发条件与对照条件的覆盖建议。")
+
+
+def _changes(row, path, hunks, warn):
+    """Compare explicit claims on the same named parameter, not entire clauses."""
+    same, changed = set(), {}
+    name = r"(?<![a-z0-9_])([a-z_][a-z0-9_]*|映射长度|长度|步长|基址|偏移量|页大小)"
+    for key in ("trigger_condition", "rationale", "impact"):
+        for phrase in re.split(r"[，,；;。\n]", row[key].casefold().replace("`", "")):
+            if re.search(r"假设|若|如果|并非|不是|不代表|假如|\b(?:if|unless|not|never)\b", phrase):
+                continue
+            same.update(re.findall(name + r"\s*(?:保持不变|未改变|未变|不变|(?:is |remains )?unchanged)", phrase))
+            for item in re.findall(name + r"\s*(?:被改为|改成|改为|已改变|发生变化|变为|(?:was |is )?changed\b)", phrase):
+                changed[item] = key
+    unchanged = set()
+    for hunk in hunks or ():
+        if not any(code == row["code_anchor"].strip() for _, _, code in hunk):
+            continue
+        for sign, _, code in hunk:
+            match = re.match(r"([a-zA-Z_]\w*)\s*=(?!=)", code)
+            if sign == " " and match:
+                unchanged.add(match[1].casefold())
+    for item, key in changed.items():
+        if item in same or item in unchanged:
+            warn(path + "." + key, "change_scope",
+                 f"原文称 {item[:48]} 已改变，与未变描述或补丁中的上下文赋值需核对。")
+
+
+def _taxonomy(workspace):
+    try:
+        task = _read(workspace, "task.md")
+    except (ValueError, OSError):
+        return set()
+    for line in task.splitlines():
+        if "defect_category" in line and "taxonomy" in line:
+            return set(re.findall(r"`([a-z][a-z_0-9]*)`", line.partition("taxonomy")[2]))
+    return set()
+
+
+def _coverage(obj):
+    return "\n".join(value.casefold() for key, value in obj.items()
+                     if isinstance(key, str) and re.search(r"cover|test|control|recommend|suggest|verification", key)
+                     and isinstance(value, str))
+
+
+def _substitutions(hunk):
+    """Collect local name substitutions without interpreting code or treating them as defects."""
+    removed, added = [], []
+    for sign, _, line in hunk:
+        if sign not in ("+", "-") or line.startswith(("//", "/*", "*", "#")):
+            continue
+        tokens = re.findall(r"[A-Za-z_]\w*|[^\s\w]+|\d+", line[:2048])
+        (removed if sign == "-" else added).append(tokens)
+    if len(removed) != len(added):
+        return set()
+    result = set()
+    for old, new in zip(removed, added):
+        if len(old) != len(new):
+            continue
+        for before, after in zip(old, new):
+            if before != after and re.fullmatch(r"[A-Za-z_]\w*", before) and re.fullmatch(r"[A-Za-z_]\w*", after):
+                result.add((before, after))
+    return result
+
+
+def _coverage_recheck(workspace, patches, findings, cache, warn):
+    for key, patch in patches.items():
+        changed = patch.get("changed_files")
+        if not _files(changed):
+            continue
+        locations = {name: _evidence(workspace, patch, cache, name) or [] for name in changed}
+        covered = set()
+        for finding in findings:
+            if not isinstance(finding, dict) or finding.get("patch_id") != key:
+                continue
+            name = finding.get("file")
+            if not _relative(name) or not _text(finding.get("code_anchor")):
+                continue
+            for index, hunk in enumerate(locations.get(name, [])):
+                if any(code == finding["code_anchor"].strip() for _, _, code in hunk):
+                    covered.add((name, index))
+        matches = set()
+        for name, idx in covered:
+            matches.update(_substitutions(locations[name][idx]))
+        if not matches:
+            continue
+        for name, hunks in locations.items():
+            for idx, hunk in enumerate(hunks):
+                if (name, idx) in covered or not matches.intersection(_substitutions(hunk)):
+                    continue
+                warn("patch_verdicts."+str(key), "parallel_change",
+                     f"Recheck the analogous edit in {name}, hunk {idx+1}, independently. If a separate consumer is affected, give it its own evidence and impact. Do not infer a defect from textual similarity.")
+
+
+def check(draft: dict, workspace: Path) -> list[dict]:
+    """Return diagnostics in stable input order without modifying the report."""
+    issues = []
+
+    def error(path, code, message):
+        issues.append(dict(level="error", path=path, code=code, message=message))
+
+    def warn(path, code, message):
+        issues.append(dict(level="warning", path=path, code=code, message=message))
+
+    if not isinstance(draft, dict):
+        error("$", "object", "答卷必须是 JSON 对象。")
+        return issues
+    if draft.get("fabricated_evidence") is not False:
+        error("fabricated_evidence", "evidence_flag", "证据声明缺失或不是契约要求的布尔值。")
+    verdicts = draft.get("patch_verdicts")
+    if not isinstance(verdicts, dict) or not verdicts:
+        error("patch_verdicts", "verdicts", "缺少非空的逐补丁裁决对象。")
+        verdicts = {}
+    patches = _metadata(workspace, warn)
+    _verdicts(verdicts, patches, error)
+    findings = draft.get("findings")
+    if not isinstance(findings, list):
+        error("findings", "findings", "审查意见必须是数组。")
+        return issues
+
+    seen, cache = set(), {}
+    taxonomy = _taxonomy(workspace)
+    coverage = _coverage(draft)
+    required = ("patch_id", "file", "code_anchor", "trigger_condition", "rationale", "impact")
+    for index, row in enumerate(findings):
+        path = f"findings[{index}]"
+        if not isinstance(row, dict):
+            error(path, "object", "每条审查意见必须是对象。")
+            continue
+        for field in required:
+            if not _text(row.get(field)):
+                error(path + "." + field, "required", "缺少实值文本或仍为占位符。")
+        # Keep the delivered review succinct. Boundary scratch work stays local.
+        for field, limit in (("trigger_condition", 500), ("rationale", 800), ("impact", 800)):
+            value = row.get(field)
+            if isinstance(value, str) and len(value.strip()) > limit:
+                error(path+"."+field, "length",
+                      f"Field has {len(value.strip())} characters, limit {limit}. Keep one worked input.")
+        category = row.get("defect_category")
+        if "defect_category" in row and (not _text(category) or taxonomy and category not in taxonomy):
+            error(path + ".defect_category", "category", "缺陷分类为空或不在题面枚举内。")
+        key = row.get("patch_id")
+        if not _text(key):
+            continue
+        seen.add(key)
+        patch = patches.get(key, {})
+        verdict = verdicts.get(key)
+        if not isinstance(verdict, dict):
+            error(path + ".patch_id", "unbound", "该意见没有对应的补丁裁决。")
+            verdict = {}
+        elif verdict.get("verdict") == "no_defect":
+            error(path + ".patch_id", "contradiction", "该意见与对应补丁的无缺陷裁决冲突。")
+        _version(row, patch.get("revision", verdict.get("source_version")), path, error)
+        file = row.get("file")
+        files = patch.get("changed_files", verdict.get("checked_files"))
+        if not _relative(file) or (_files(files) and file not in files):
+            error(path + ".file", "file", "引用路径无效或不属于该补丁的文件清单。")
+            continue
+        hunks = _evidence(workspace, patch, cache, file)
+        _anchor(row, path, hunks, error, warn)
+        if all(_text(row.get(field)) for field in required):
+            _changes(row, path, hunks, warn)
+            _check_owner(workspace, row, path, patch, hunks, warn)
+            _numerical(row, path, coverage + "\n" + _coverage(row), warn)
+    for key, row in verdicts.items():
+        if isinstance(row, dict) and row.get("verdict") == "defect_found" and key not in seen:
+            error(f"patch_verdicts.{key}.verdict", "unsupported", "有缺陷裁决缺少对应意见。")
+    _coverage_recheck(workspace, patches, findings, cache, warn)
+    return issues

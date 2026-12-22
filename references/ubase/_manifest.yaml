@@ -1,0 +1,81 @@
+module: "ubase"
+code_roots:
+  - "kernel/drivers/ub/ubase/"
+  - "kernel/include/ub/ubase/"
+  - "kernel/drivers/net/ub/unic/"
+
+phase_references:
+  requirement: [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  design:  [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md, stc-conventions.md, stc-modules.md, stc-test-case-structure.md, stc-environment.md]
+  develop: [code-paths.md, api.md, conventions.md, spec-protocol.md]
+  test:    [test-conventions.md, verification-matrix.md, api.md]
+  review:  [conventions.md, spec-protocol.md, verification-matrix.md]
+  patch:   [conventions.md]
+
+crosscut_references: [workflow-policy.md, failure-modes.md]
+
+execution_policy:
+  test_timing: [post-dev, regression]
+  ut_protocol: per-case-recompile
+  enabled_substeps:
+    requirement: [retrieve-learning, preserve-request, domain-knowledge, clarify, impact-analysis, spec-basis]
+    design:      [architecture, functional, interface, data-structures, stc]
+    develop:     [implement, format, compile]
+    # test: UT only — coverage/run stay here (not in compile 子步骤)
+    test:        [ut-gen, mock, run, coverage, regression]
+    # compile 是 develop 子步骤 — 由 ub-develop subagent 内部执行（ub-compile skill）
+    review:      [code-review, completeness, correctness, coherence, spec-review]
+    patch:       [generate, validate]
+    closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning, learnings]
+
+# phase: 约定归属（test vs verify）；workflow 强制调度，lint 可后续机读
+verification:
+  - id: remote-per-case-llt
+    required: true
+    phase: test
+    runner:
+      kind: script
+      location: local
+      path: "references/ubase/scripts/ut_workflow.sh"
+      # Unified ub-ut adapter contract: INI config (UB_UT_CONFIG >
+      # ut_test_config.local.ini > ut_test_config.ini template) + UB_UT_*
+      # env + --patch-dir; UB_EXPECTED_KERNEL_TREE gates the patched remote
+      # tree against the reviewed source. Declared explicitly; this is also
+      # the default interface for runners that do not declare one.
+      interface: remote-llt
+      # Pre-dev RED capability (red_gate.py): baseline_argv runs from the
+      # isolated baseline checkout; {bundle_root} locates the runner inside
+      # the bundle. The runner's --baseline mode skips patch apply and tests
+      # the remote baseline source.
+      supports_baseline: true
+      baseline_argv:
+        - bash
+        - "{bundle_root}/references/ubase/scripts/ut_workflow.sh"
+        - "--compile-all"
+        - "--baseline"
+    expected_artifacts: [test_report]
+  - id: kernel-module-build
+    required: true
+    phase: develop
+    runner:
+      kind: shared-skill
+      location: local
+      entry: ub-compile
+    expected_artifacts: [compile_report]
+
+remote:
+  compile:
+    available: true
+    adapter: "ub-compile"
+    inputs: [patch, detailed_design]
+    outputs: [compile_report]
+    gate:
+      id: compile-pass
+      type: verification-gate
+  deploy:
+    available: false
+
+artifact_overrides: {}
+
+compatibility:
+  legacy_adapter: null

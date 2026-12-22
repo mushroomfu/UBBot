@@ -1,0 +1,388 @@
+{
+  "schema_version": 1,
+  "product": "UBBot",
+  "release_line": "1.0.0-preview.1",
+  "adapter_version": "1.0.0",
+  "entrypoints": [
+    {
+      "id": "ub-workflow",
+      "workflow_code": "W01",
+      "maturity": "community",
+      "entry_agent": "ub-leader",
+      "capabilities": {
+        "develop": {
+          "assessment_code": "W01",
+          "maturity": "community",
+          "practice_evidence": "historical_ub_sdk_with_reverification_required"
+        }
+      },
+      "required_skills": [
+        "ub-workflow",
+        "ub-requirement",
+        "ub-design",
+        "ub-develop",
+        "ub-ut",
+        "ub-review",
+        "ub-patch",
+        "ub-compile",
+        "ub-puml",
+        "ub-deploy",
+        "ub-stc-exec"
+      ],
+      "optional_skills": [
+        "openeuler-iso-install",
+        "init-after-iso-install",
+        "openeuler-qemu-windows"
+      ],
+      "manifest_sha256": "2cafabdd5b4f30b48913c3de30b4c88a3684a20cc8a90cd837f6b382202905bf"
+    },
+    {
+      "id": "code-review",
+      "workflow_code": "W02",
+      "maturity": "community",
+      "entry_agent": "code-reviewer",
+      "capabilities": {
+        "review": {
+          "assessment_code": "W02",
+          "maturity": "community",
+          "default_action": true,
+          "standalone_ordinary_project": true,
+          "practice_evidence": "new_workflow_requires_1m_observation"
+        },
+        "recheck": {
+          "assessment_code": "W03",
+          "maturity": "community",
+          "on_demand": true,
+          "standalone_entrypoint": false,
+          "blocks_initial_review": false,
+          "component_path": "engines/recheck_component.py",
+          "practice_evidence": "historical_second_review_reverify_required"
+        }
+      },
+      "required_skills": [
+        "code-review"
+      ],
+      "optional_skills": [
+        "kp-code-review-kernel",
+        "kp-code-review-userspace"
+      ],
+      "manifest_sha256": "3a5bdb784fd26278326a5a83ba0901ad07f7ad048a161cb9f8954dc1acd9e50e"
+    },
+    {
+      "id": "kdebug",
+      "workflow_code": "W04",
+      "maturity": "community",
+      "entry_agent": "kdebug-triager",
+      "capabilities": {
+        "debug": {
+          "assessment_code": "W04",
+          "maturity": "community",
+          "practice_evidence": "historical_kdebug_reverify_required"
+        }
+      },
+      "required_skills": [
+        "kdebug"
+      ],
+      "optional_skills": [],
+      "manifest_sha256": "81994d860cc1596f351f468ede051e707c0478934c69aeafc6969e559cf8d848"
+    },
+    {
+      "id": "community-delivery",
+      "workflow_code": "W05",
+      "maturity": "community",
+      "entry_agent": "delivery-steward",
+      "capabilities": {
+        "delivery": {
+          "assessment_code": "W05",
+          "maturity": "community",
+          "practice_evidence": "historical_auto_push_reverify_required"
+        }
+      },
+      "required_skills": [
+        "openeuler-auto-push",
+        "ub-patch",
+        "ub-commit-log-convert"
+      ],
+      "optional_skills": [
+        "ub-backport",
+        "track-ub-community-commits"
+      ],
+      "manifest_sha256": "eea3b96e3cdd2d0bd52b1212c827c6178e78b11eba28e1dfa8291145bd548692"
+    }
+  ],
+  "assessments": {
+    "W01": {
+      "entry_workflow": "ub-workflow",
+      "action": "dev",
+      "on_demand": false
+    },
+    "W02": {
+      "entry_workflow": "code-review",
+      "action": "review",
+      "on_demand": false
+    },
+    "W03": {
+      "entry_workflow": "code-review",
+      "action": "recheck",
+      "on_demand": true,
+      "standalone_entrypoint": false,
+      "baseline_disables": "recheck_only"
+    },
+    "W04": {
+      "entry_workflow": "kdebug",
+      "action": "debug",
+      "on_demand": false
+    },
+    "W05": {
+      "entry_workflow": "community-delivery",
+      "action": "delivery",
+      "on_demand": false
+    }
+  },
+  "skills": {
+    "code-review": {
+      "path": "skills/code-review/SKILL.md",
+      "status": "bundled",
+      "visibility": "entrypoint",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "code-review",
+      "sha256": "09831248ae2934d40dec1258b94c4f333e455c72a45c72232c9adee4c17fb23b"
+    },
+    "ub-workflow": {
+      "path": "skills/ub-workflow/SKILL.md",
+      "status": "bundled",
+      "visibility": "entrypoint",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-workflow",
+      "sha256": "58814c14bbef253ab8e359e02772b41998ccc205cce212d11a50045c88bdfbfc"
+    },
+    "ub-requirement": {
+      "path": "skills/ub-requirement/SKILL.md",
+      "status": "bundled",
+      "visibility": "stage",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-requirement",
+      "sha256": "330bef338283056d20ee75fcde594f74c26a921bd553fbd41620cb6ca3bef24f"
+    },
+    "ub-design": {
+      "path": "skills/ub-design/SKILL.md",
+      "status": "bundled",
+      "visibility": "stage",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-design",
+      "sha256": "e160d2f9d4dd05b0a490b29fe879f6177475bb3fc57e560052392acbd53cbd99"
+    },
+    "ub-develop": {
+      "path": "skills/ub-develop/SKILL.md",
+      "status": "bundled",
+      "visibility": "stage",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-develop",
+      "sha256": "eed3e713e1229baeab7706de53eaf6822172f1d033ad932b49ea67c1fa0de453"
+    },
+    "ub-ut": {
+      "path": "skills/ub-ut/SKILL.md",
+      "status": "bundled",
+      "visibility": "stage",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-ut",
+      "sha256": "5ce8543236174b545eb60bd154db33d3a811efc2513c07e07223de8bb7e1f7cc"
+    },
+    "ub-review": {
+      "path": "skills/ub-review/SKILL.md",
+      "status": "bundled",
+      "visibility": "stage",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-review",
+      "sha256": "2ceadd40269f1a43791c4f91cc176c54ad2b97cb1192cd4cff46f6dbb564ec1e"
+    },
+    "ub-patch": {
+      "path": "skills/ub-patch/SKILL.md",
+      "status": "bundled",
+      "visibility": "reusable",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-patch",
+      "sha256": "c23c6c1a2ee56ce7175b788346de9ae818feb1ab51c67bd5b29cbc3d986320ae"
+    },
+    "ub-compile": {
+      "path": "skills/ub-compile/SKILL.md",
+      "status": "bundled",
+      "visibility": "reusable",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-compile",
+      "sha256": "a883c6a58eeab2aeb3d62c66aef0a2e0ec9f16b46b57864d6d0829c7f04a8ea1"
+    },
+    "ub-puml": {
+      "path": "skills/ub-puml/SKILL.md",
+      "status": "bundled",
+      "visibility": "reusable",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-puml",
+      "sha256": "443a4177a695368f762c893c88a60f5d014ca13a6b8ea0f625c3b0c816f64863"
+    },
+    "ub-deploy": {
+      "path": "skills/ub-deploy/SKILL.md",
+      "status": "bundled",
+      "visibility": "restricted",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "ub-deploy",
+      "sha256": "cf8dde051cc655cb47ea8cd9fd469e1bb3b2f272d6144fae05ba65bce4a723b3"
+    },
+    "ub-stc-exec": {
+      "path": "skills/ub-stc-exec/SKILL.md",
+      "status": "bundled",
+      "visibility": "restricted",
+      "license": "MIT",
+      "license_verified": true,
+      "declared_name": "ub-stc-exec",
+      "sha256": "cc7e8f883e0411ba6d73b21c277376e0e06307efbd0c570b2bde19380c8cbef4"
+    },
+    "openeuler-iso-install": {
+      "path": "skills/openeuler-iso-install/SKILL.md",
+      "status": "bundled",
+      "visibility": "optional",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "openeuler-iso-install",
+      "sha256": "40a1767bdbf65a04b2591e7827020d7570b2fe2cb6e37668ce35d81d22c00ea3"
+    },
+    "init-after-iso-install": {
+      "path": "skills/init-after-iso-install/SKILL.md",
+      "status": "bundled",
+      "visibility": "optional",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "init-after-iso-install",
+      "sha256": "e929e8287073606f642254bc757390b8e0e8bc70c7049adf42ccd47b4c1a6f87"
+    },
+    "ub-commit-log-convert": {
+      "path": "skills/ub-commit-log-convert/SKILL.md",
+      "status": "bundled",
+      "visibility": "reusable",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "ub-commit-log-convert",
+      "sha256": "d33e85524e4feaf8c8d63af07581d4ec74afb40308f2cade1199f1b9f92c6d28"
+    },
+    "kdebug": {
+      "path": "skills/kdebug/SKILL.md",
+      "status": "bundled",
+      "visibility": "entrypoint",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "kdebug",
+      "sha256": "86ce142cff0d68bf36231325225ef314aa78f093339a930728ed7f420a0dccf8"
+    },
+    "kdebug-code": {
+      "path": "skills/kdebug/kdebug-code/SKILL.md",
+      "status": "internal_subskill",
+      "visibility": "internal",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "kdebug-code",
+      "sha256": "7676ff699f58e39bd0f4690125ffca24e5d5a0fc1200e86d43e3f67effcaeb14"
+    },
+    "kdebug-env": {
+      "path": "skills/kdebug/kdebug-env/SKILL.md",
+      "status": "internal_subskill",
+      "visibility": "internal",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "kdebug-env",
+      "sha256": "64f5dbecc410848ea69e981a7b92d95c4f2cc71b63a852a5c95c0716000062e5"
+    },
+    "kdebug-perf": {
+      "path": "skills/kdebug/kdebug-perf/SKILL.md",
+      "status": "internal_subskill",
+      "visibility": "internal",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "kdebug-perf",
+      "sha256": "38487b18bf7c4a6e64754cc904a36b620075634d4c3b2b3e42a95e0aa3b34936"
+    },
+    "openeuler-auto-push": {
+      "path": "skills/openeuler-auto-push/SKILL.md",
+      "status": "bundled",
+      "visibility": "entrypoint",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "openeuler-auto-push",
+      "sha256": "4ff9987e3b190f3dc450162bafd5c75df7046b775fbfb80b45ca99a81cc75a18"
+    },
+    "ub-backport": {
+      "path": "skills/ub-backport/SKILL.md",
+      "status": "bundled",
+      "visibility": "optional",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "ub-backport",
+      "sha256": "d61dfe7a8939c770753327172535503ba68514ad6c6b7ef1d9528ff10a0bb196"
+    },
+    "track-ub-community-commits": {
+      "path": "skills/track-ub-community-commits/SKILL.md",
+      "status": "bundled",
+      "visibility": "optional",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "track-ub-community-commits",
+      "sha256": "93ac7ccfde20f98042a3f34886f823d86ce8385f1cc24f283826437ff2b6d775"
+    },
+    "kp-code-review-kernel": {
+      "path": "skills/kp-code-review-kernel/SKILL.md",
+      "status": "bundled",
+      "visibility": "optional",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "kp-code-review-kernel",
+      "sha256": "311721be330de08599ec709ec2f3676322558f2e8afcb0924ba2b0be8004d9a6"
+    },
+    "kp-code-review-userspace": {
+      "path": "skills/kp-code-review-userspace/SKILL.md",
+      "status": "bundled",
+      "visibility": "optional",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "kp-code-review-userspace",
+      "sha256": "f827bc3ed7e3fae53a29dab5020ecc7a60e6fb2658306073f18af566546d2449"
+    },
+    "openeuler-qemu-windows": {
+      "path": "skills/openeuler-qemu-windows/SKILL.md",
+      "status": "bundled",
+      "visibility": "optional",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "openeuler-qemu-windows",
+      "sha256": "0759238425b7945bde6ddc8045e1a0a94eca38885a049fa9d2d83465b8b7657e"
+    },
+    "skill-validator": {
+      "path": "skills/skill-validator/SKILL.md",
+      "status": "tooling",
+      "visibility": "tooling",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "skill-validator",
+      "sha256": "32e969ea00a871e522e181d5604275a14ec0f370705062c87134fca0e5f4e4eb"
+    },
+    "second-review": {
+      "path": "skills/code-review/recheck/SKILL.md",
+      "status": "capability_component",
+      "visibility": "internal",
+      "license": "MulanPSL-2.0",
+      "license_verified": true,
+      "declared_name": "second-review",
+      "sha256": "8750eab5b8573c9efbbb5c20b0f480d73b23ea0df6fe95e0cddeec006c394e0c"
+    }
+  },
+  "candidates_accounted": 36
+}

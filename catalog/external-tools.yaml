@@ -1,0 +1,24 @@
+schema_version: 1
+external_tools:
+  - id: skill-creator
+    source_repo: ub_sdk/common_info
+    source_commit: 2e84c0d143716c977dd3e63bbfd2bfc097a803fd
+    source_path: skills/skill-creator/SKILL.md
+    license: Apache-2.0
+    bundled_in_ubbot: false
+    guidance: "Use upstream skill-creator distribution; not copied into UBBot global directories to avoid shadowing host client tools."
+  - id: skill-vetter
+    source_repo: ub_sdk/common_info
+    source_commit: 2e84c0d143716c977dd3e63bbfd2bfc097a803fd
+    source_path: skills/skill-vetter/SKILL.md
+    license: pending_upstream_verification
+    bundled_in_ubbot: false
+    guidance: "ClawHub upstream reference only; verify upstream license/version before local use."
+  - id: self-improving-agent
+    declared_name: self-improvement
+    source_repo: ub_sdk/common_info
+    source_commit: 2e84c0d143716c977dd3e63bbfd2bfc097a803fd
+    source_path: skills/self-improving-agent/SKILL.md
+    license: pending_upstream_verification
+    bundled_in_ubbot: false
+    guidance: "Upstream reference only; avoid duplicating UBBot project .ubbot-workspace knowledge candidate lifecycle."

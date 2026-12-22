@@ -1,0 +1,452 @@
+schema_version: 1
+# All 36 candidates from UBBot_Migration_Candidates.yaml plus main-repo original W02 skill `code-review`.
+# Strictly distinguishes top-level bundled skills, internal nested subskills, merged aliases,
+# contributor tooling, external references, and deferred items.
+
+skills:
+  # --- Main-repo original generic review skill (P05 / U19) ---
+  - id: code-review
+    candidate_origin: original_ubbot_w02
+    status: bundled
+    visibility: entrypoint
+    path: skills/code-review/SKILL.md
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P05
+    aliases: []
+
+  # --- Driver workflow core (6) ---
+  - id: ub-workflow
+    candidate_origin: ub-workflow
+    status: bundled
+    visibility: entrypoint
+    path: skills/ub-workflow/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P06
+    aliases: [ub_dev_entry, ub-entry]
+
+  - id: ub-requirement
+    candidate_origin: ub-requirement
+    status: bundled
+    visibility: stage
+    path: skills/ub-requirement/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P06
+    aliases: []
+
+  - id: ub-design
+    candidate_origin: ub-design
+    status: bundled
+    visibility: stage
+    path: skills/ub-design/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P06
+    aliases: []
+
+  - id: ub-develop
+    candidate_origin: ub-develop
+    status: bundled
+    visibility: stage
+    path: skills/ub-develop/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P06
+    aliases: []
+
+  - id: ub-ut
+    candidate_origin: ub-ut
+    status: bundled
+    visibility: stage
+    path: skills/ub-ut/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P06
+    aliases: []
+
+  - id: ub-review
+    candidate_origin: ub-review
+    status: bundled
+    visibility: stage
+    path: skills/ub-review/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P06
+    delegates_to: code-review
+    aliases: []
+
+  # --- Driver workflow aux (3) ---
+  - id: ub-patch
+    candidate_origin: ub-patch
+    status: bundled
+    visibility: reusable
+    path: skills/ub-patch/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P02
+    absorbs: [ub-patch-generate, ub-patch-validate]
+    aliases: [ub-patch-generate, ub-patch-validate]
+
+  - id: ub-compile
+    candidate_origin: ub-compile
+    status: bundled
+    visibility: reusable
+    path: skills/ub-compile/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P02
+    absorbs: [kernel-verify]
+    aliases: [kernel-verify]
+
+  - id: ub-puml
+    candidate_origin: ub-puml
+    status: bundled
+    visibility: reusable
+    path: skills/ub-puml/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P06
+    aliases: []
+
+  # --- Driver workflow restricted (2) ---
+  - id: ub-deploy
+    candidate_origin: ub-deploy
+    status: bundled
+    visibility: restricted
+    path: skills/ub-deploy/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P06
+    absorbs: [kernel-deploy-and-reset]
+    aliases: [kernel-deploy-and-reset]
+
+  - id: ub-stc-exec
+    candidate_origin: ub-stc-exec
+    status: bundled
+    visibility: restricted
+    path: skills/ub-stc-exec/SKILL.md
+    source_repo: ub-drv-develop
+    source_commit: fcb1e40301c81800e2919aefc090db091ff9732d
+    license: MIT
+    license_verified: true
+    batch: P06
+    aliases: []
+
+  # --- Generalized 4 skills (remaining 3 standalone; kernel-deploy-and-reset merged above) ---
+  - id: openeuler-iso-install
+    candidate_origin: openeuler-iso-install
+    status: bundled
+    visibility: optional
+    path: skills/openeuler-iso-install/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P06
+    aliases: []
+
+  - id: init-after-iso-install
+    candidate_origin: init_after_ISO_install
+    status: bundled
+    visibility: optional
+    path: skills/init-after-iso-install/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P06
+    aliases: [init_after_ISO_install]
+
+  - id: ub-commit-log-convert
+    candidate_origin: ub-commit-log-convert
+    status: bundled
+    visibility: reusable
+    path: skills/ub-commit-log-convert/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P08
+    aliases: []
+
+  # --- Troubleshooting pack (4: 1 entrypoint + 3 nested internal subskills) ---
+  - id: kdebug
+    candidate_origin: kdebug
+    status: bundled
+    visibility: entrypoint
+    path: skills/kdebug/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P07
+    aliases: []
+
+  - id: kdebug-code
+    candidate_origin: kdebug-code
+    status: internal_subskill
+    parent: kdebug
+    visibility: internal
+    path: skills/kdebug/kdebug-code/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P07
+    aliases: []
+
+  - id: kdebug-env
+    candidate_origin: kdebug-env
+    status: internal_subskill
+    parent: kdebug
+    visibility: internal
+    path: skills/kdebug/kdebug-env/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P07
+    aliases: []
+
+  - id: kdebug-perf
+    candidate_origin: kdebug-perf
+    status: internal_subskill
+    parent: kdebug
+    visibility: internal
+    path: skills/kdebug/kdebug-perf/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P07
+    aliases: []
+
+  # --- Optional delivery tools (3) ---
+  - id: openeuler-auto-push
+    candidate_origin: openeuler-auto-push
+    status: bundled
+    visibility: entrypoint
+    path: skills/openeuler-auto-push/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P08
+    aliases: []
+
+  - id: ub-backport
+    candidate_origin: ub-backport
+    status: bundled
+    visibility: optional
+    path: skills/ub-backport/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P08
+    aliases: []
+
+  - id: track-ub-community-commits
+    candidate_origin: track-ub-community-commits
+    status: bundled
+    visibility: optional
+    path: skills/track-ub-community-commits/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P08
+    aliases: []
+
+  # --- Optional review & lab environment tools (3) ---
+  - id: kp-code-review-kernel
+    candidate_origin: kp-code-review-kernel
+    status: bundled
+    visibility: optional
+    path: skills/kp-code-review-kernel/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P05
+    aliases: []
+
+  - id: kp-code-review-userspace
+    candidate_origin: kp-code-review-userspace
+    status: bundled
+    visibility: optional
+    path: skills/kp-code-review-userspace/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P05
+    aliases: []
+
+  - id: openeuler-qemu-windows
+    candidate_origin: openeuler-qemu-windows
+    status: bundled
+    visibility: optional
+    path: skills/openeuler-qemu-windows/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P06
+    aliases: []
+
+  # --- Contributor / CI Tooling (1) ---
+  - id: skill-validator
+    candidate_origin: skill-validator
+    status: tooling
+    visibility: tooling
+    path: skills/skill-validator/SKILL.md
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P11
+    aliases: []
+
+  # --- Merged candidates (4 explicit records mapped to target components) ---
+  - id: ub-patch-generate
+    candidate_origin: ub-patch-generate
+    status: merged
+    merged_into: ub-patch
+    visibility: alias
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P02
+
+  - id: ub-patch-validate
+    candidate_origin: ub-patch-validate
+    status: merged
+    merged_into: ub-patch
+    visibility: alias
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P02
+
+  - id: kernel-verify
+    candidate_origin: kernel-verify
+    status: merged
+    merged_into: ub-compile
+    visibility: alias
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P02
+
+  - id: kernel-deploy-and-reset
+    candidate_origin: kernel-deploy-and-reset
+    status: merged
+    merged_into: ub-deploy
+    visibility: alias
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P06
+
+  # --- Existing engineering interfaces (2) ---
+  - id: code-challenger
+    candidate_origin: code-challenger
+    status: external_interface
+    visibility: external
+    source_repo: logic-vuln-pipeline
+    source_commit: cfb0734d59b54c2d2faf47c8f06e6dc7c2ac6bc8
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: external
+
+  - id: second-review
+    candidate_origin: second-review
+    status: capability_component
+    parent_workflow: code-review
+    visibility: internal
+    path: skills/code-review/recheck/SKILL.md
+    source_repo: logic-second-review
+    source_commit: 246ddf6f77648488f1cfb908916b813fa9f544cb
+    license: MulanPSL-2.0
+    license_verified: true
+    batch: P09
+
+  # --- External contributor tools (3: reference only, never bundled) ---
+  - id: skill-vetter
+    candidate_origin: skill-vetter
+    status: external_ref
+    visibility: external
+    source_repo: common_info
+    source_commit: 2e84c0d143716c977dd3e63bbfd2bfc097a803fd
+    license: pending_upstream_verification
+    license_verified: false
+    batch: external
+
+  - id: skill-creator
+    candidate_origin: skill-creator
+    status: external_ref
+    visibility: external
+    source_repo: common_info
+    source_commit: 2e84c0d143716c977dd3e63bbfd2bfc097a803fd
+    license: Apache-2.0
+    license_verified: true
+    batch: external
+
+  - id: self-improving-agent
+    candidate_origin: self-improving-agent
+    declared_name: self-improvement
+    status: external_ref
+    visibility: external
+    source_repo: common_info
+    source_commit: 2e84c0d143716c977dd3e63bbfd2bfc097a803fd
+    license: pending_upstream_verification
+    license_verified: false
+    batch: external
+
+  # --- Deferred evaluation (2: excluded from public installable catalog) ---
+  - id: kp-code-review-firmware
+    candidate_origin: kp-code-review-firmware
+    status: deferred
+    visibility: deferred
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: pending_source_repo_backfill
+    license_verified: false
+    batch: defer
+
+  - id: ub-doc-generator
+    candidate_origin: ub-doc-generator
+    status: deferred
+    visibility: deferred
+    source_repo: skills
+    source_commit: 4a0c483d3d7ff39bc0fa300003b39e859d69ec2e
+    license: pending_source_repo_backfill
+    license_verified: false
+    batch: defer

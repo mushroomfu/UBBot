@@ -1,0 +1,56 @@
+schema_version: 1
+id: ub-workflow
+workflow_code: W01
+title: 驱动研发
+maturity: community
+owner_group: workflow-group
+entry_agent: ub-leader
+stages:
+  requirement:
+    agents: [ub-design]
+    skills: [ub-requirement]
+    outputs: [requirement_analysis, impact_report]
+  design:
+    agents: [ub-design]
+    skills: [ub-design, ub-puml]
+    outputs: [detailed_design, delta_spec, verification_plan]
+    next: human_design_review
+  pre_dev_red:
+    agents: [ub-ut]
+    skills: [ub-ut]
+    conditional: module_requires_pre_dev_baseline
+    block_when_missing_baseline: true
+  develop:
+    agents: [ub-develop]
+    skills: [ub-develop, ub-patch, ub-compile]
+    outputs: [patches, patch_report, pre_review_report, compile_report]
+  test:
+    agents: [ub-ut]
+    skills: [ub-ut]
+    outputs: [test_report]
+  review:
+    agents: [ub-review, code-reviewer]
+    skills: [ub-review, code-review]
+    reuses_workflow: W02
+    requires_receipts: [compile, test]
+    outputs: [module_review_report]
+  verify:
+    agents: [ub-verify]
+    skills: [ub-deploy, ub-stc-exec]
+    restricted: true
+    requires_module_deploy_enabled: true
+    outputs: [deploy_report, stc_exec_report]
+optional_env_skills:
+  - openeuler-iso-install
+  - init-after-iso-install
+  - openeuler-qemu-windows
+knowledge:
+  mode: read_only
+  providers: [local_public_snapshot, self_hosted_mcp]
+  offline: local_public_snapshot_or_project_sources
+acceptance:
+  - ubus-ubutils-interface-change
+  - missing-consumer-repo
+  - comment-only-diff
+  - stale-source-revision
+  - no-compile-host-or-board-blocked

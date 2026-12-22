@@ -1,0 +1,64 @@
+module: "ubaseproxy"
+code_roots:
+  - "kernel/drivers/ub/ubaseproxy/"
+
+quality:
+  core_isolation_tokens: [ubase, ubaseproxy]
+
+phase_references:
+  requirement: [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  design:  [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  develop: [code-paths.md, api.md, conventions.md, spec-protocol.md]
+  test:    [test-conventions.md, verification-matrix.md, api.md]
+  review:  [conventions.md, spec-protocol.md, verification-matrix.md]
+  patch:   [conventions.md]
+
+crosscut_references: [workflow-policy.md, failure-modes.md]
+
+execution_policy:
+  test_timing: [post-dev]
+  ut_protocol: per-case-recompile
+  enabled_substeps:
+    requirement: [retrieve-learning, preserve-request, domain-knowledge, clarify, impact-analysis, spec-basis]
+    design:      [functional, interface, data-structures, stc]
+    develop:     [implement, format, compile]
+    # test: UT only — coverage/run stay here (not in compile 子步骤)
+    test:        [ut-gen, mock, run, coverage]
+    # compile 是 develop 子步骤 — 由 ub-develop subagent 内部执行（ub-compile skill）
+    review:      [code-review, completeness, correctness, coherence]
+    patch:       [generate, validate]
+    closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning]
+    ut-exec:     [compile-ut, run-ut, generate-report]
+
+verification:
+  - id: remote-llt-ut
+    # ubaseproxy 源码未开源，runner 暂保留 shared-remote-verification-adapter（remote_verify.py）；
+    # 待开源后按模块自有 runner 约定迁移至 references/ubaseproxy/scripts/。
+    required: true
+    phase: test
+    runner:
+      kind: shared-skill
+      location: remote
+      entry: shared-remote-verification-adapter
+      env_ref: UB_REMOTE_VERIFY_SSH_*
+      plan: references/ubaseproxy/remote-verify-plan.yaml
+    expected_artifacts: [test_report]
+  - id: kernel-module-build
+    required: true
+    phase: develop
+    runner:
+      kind: shared-skill
+      location: local
+      entry: ub-compile
+    expected_artifacts: [compile_report]
+
+artifact_overrides: {}
+
+remote:
+  compile:
+    available: false  # ubaseproxy 源码未开源，remote.compile 暂不可用；待开源后改 true 并对齐 ub-compile 配置
+  deploy:
+    available: false
+
+compatibility:
+  legacy_adapter: null

@@ -1,0 +1,115 @@
+module: "ummu"
+code_roots:
+  - "libummu/"
+  - "drivers/iommu/hisilicon/"
+
+phase_references:
+  requirement: [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  design:
+    - architecture.md
+    - api.md
+    - data-structures.md
+    - conventions.md
+    - spec-protocol.md
+    - components/mapt.md
+    - components/stage1-translation.md
+    - components/stage2-translation.md
+    - components/iommu-integration.md
+  develop:
+    - code-paths.md
+    - api.md
+    - conventions.md
+    - spec-protocol.md
+    - components/mapt.md
+    - components/iommu-integration.md
+  test:
+    - test-conventions.md
+    - verification-matrix.md
+    - api.md
+    - components/mapt.md
+    - components/stage1-translation.md
+    - components/stage2-translation.md
+    - components/iommu-integration.md
+  review:
+    - conventions.md
+    - spec-protocol.md
+    - verification-matrix.md
+    - failure-modes.md
+  patch:
+    - conventions.md
+    - workflow-policy.md
+
+crosscut_references: [workflow-policy.md, failure-modes.md]
+
+execution_policy:
+  test_timing: [post-dev, regression]
+  ut_protocol: batch
+  enabled_substeps:
+    requirement: [retrieve-learning, preserve-request, domain-knowledge, clarify, impact-analysis, spec-basis]
+    design:      [architecture, functional, interface, data-structures, stc]
+    develop:     [implement, format, compile]
+    # test: UT only — coverage/run stay here (not in compile 子步骤)
+    test:        [ut-gen, mock, run, coverage, regression]
+    # compile 是 develop 子步骤 — 由 ub-develop subagent 内部执行（ub-compile skill）
+    review:      [code-review, completeness, correctness, coherence, spec-review]
+    patch:       [generate, validate]
+    closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning, learnings]
+
+verification:
+  - id: local-ummu-ut-workflow
+    required: true
+    phase: test
+    verification_level: build-only
+    runner:
+      kind: script
+      location: local
+      path: "references/ummu/scripts/ut_workflow.sh"
+      # Unified ub-ut adapter contract: the runner consumes no INI config,
+      # no LLT upload and no --patch-dir — it is driven entirely by UMMU_*
+      # environment variables against the bound source repository. The
+      # adapter freezes the repository (git identity) plus the reviewed
+      # patch series, passes caller-set UMMU_* variables through untouched,
+      # and defaults UMMU_REPORT_DIR/UMMU_BUILD_DIR into the receipt
+      # generation so the bound repository stays clean.
+      #
+      # UMMU_SOURCE_DIR must name one of the declared source roots (the
+      # runner's source_root or a manifest code_root). A same-repo project
+      # outside those roots is not the tested source and is rejected before
+      # any build; any extra project this check needs to build must be
+      # declared in code_roots explicitly — "same repository" is never an
+      # identity for this verification.
+      interface: local-env
+      env_prefix: UMMU
+      source_root: "libummu/"
+      # Local batch runner driven by UMMU_* environment variables with no
+      # --baseline mode; the module declares no pre-dev timing, so it stays
+      # explicitly non-baseline-capable (red_gate/ check-timing treat this as
+      # "cannot satisfy pre-dev RED" rather than silently allowing it).
+      supports_baseline: false
+    expected_artifacts: [test_report]
+  - id: kernel-module-build
+    required: true
+    phase: develop
+    runner:
+      kind: shared-skill
+      location: local
+      entry: ub-compile
+    expected_artifacts: [compile_report]
+
+remote:
+  compile:
+    available: true
+    adapter: "ub-compile"
+    inputs: [patch, detailed_design]
+    outputs: [compile_report]
+    gate:
+      id: compile-pass
+      type: verification-gate
+  deploy:
+    available: false
+
+artifact_overrides: {}
+
+compatibility:
+  legacy_adapter: "ummu-workflow"
+  exit_condition: "CVO selected skills-first route promotion; close verification debt later with a stricter test runner."

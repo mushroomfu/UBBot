@@ -1,0 +1,72 @@
+module: "ubus"
+code_roots:
+  - "drivers/ub/ubus/"
+  - "include/ub/ubus/"
+
+behavior_root: behavior/
+
+phase_references:
+  requirement: [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  design:  [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  develop: [code-paths.md, api.md, conventions.md, spec-protocol.md]
+  test:    [test-conventions.md, verification-matrix.md, api.md]
+  review:  [conventions.md, spec-protocol.md, verification-matrix.md]
+  patch:   [conventions.md]
+
+crosscut_references: [workflow-policy.md, failure-modes.md]
+
+execution_policy:
+  test_timing: [post-dev, regression]
+  ut_protocol: batch
+  enabled_substeps:
+    requirement: [retrieve-learning, preserve-request, domain-knowledge, clarify, impact-analysis, spec-basis]
+    design:      [architecture, functional, interface, data-structures, stc]
+    develop:     [implement, format, compile]
+    # test: UT only — coverage/run stay here (not in compile 子步骤)
+    test:        [ut-gen, mock, run, coverage, regression]
+    # compile 是 develop 子步骤 — 由 ub-develop subagent 内部执行（ub-compile skill）
+    review:      [code-review, completeness, correctness, coherence, spec-review, static-check, maintainer-review]
+    patch:       [generate, validate]
+    closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning, learnings]
+
+verification:
+  - id: generated-gtest
+    required: true
+    phase: test
+    runner:
+      kind: command
+      location: local
+      argv:
+        - "python3"
+        - "references/ubus/scripts/run_gtest.py"
+        - "/tmp/ubus-gtest-tests"
+        - "--output"
+        - "/tmp/ubus-test-results.json"
+        - "--report"
+        - "/tmp/ubus-test-report.md"
+    expected_artifacts: [test_report]
+  - id: kernel-module-build
+    required: true
+    phase: develop
+    runner:
+      kind: shared-skill
+      location: local
+      entry: ub-compile
+    expected_artifacts: [compile_report]
+
+remote:
+  compile:
+    available: true
+    adapter: "ub-compile"
+    inputs: [patch, detailed_design]
+    outputs: [compile_report]
+    gate:
+      id: compile-pass
+      type: verification-gate
+  deploy:
+    available: false
+
+artifact_overrides: {}
+
+compatibility:
+  legacy_adapter: null

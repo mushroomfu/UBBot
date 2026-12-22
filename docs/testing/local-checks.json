@@ -1,0 +1,30 @@
+{
+  "platform": "Windows",
+  "python": "3.12.10",
+  "node": "v24.14.0",
+  "git": "git version 2.53.0.windows.1",
+  "tests_run": 232,
+  "results": {
+    "ok": 232
+  },
+  "elapsed_seconds": 1329.859,
+  "modules": 38,
+  "catalog": {
+    "ok": true,
+    "errors": [],
+    "warnings": [],
+    "entrypoints_count": 4,
+    "assessments_count": 5,
+    "candidates_accounted": 36,
+    "bundled_skills_locked": 27
+  },
+  "skills_ok": true,
+  "skills_checked": 27,
+  "input_tree": "6fd2e537922630d9026b09bddf15644644588057",
+  "records_sha256": {
+    "local-tests.csv": "87185e6c1641c81e38d0806dac06bd964446de8be5913c4a6100df2995a2a150",
+    "pilot-rounds.csv": "b79e28053dc38386409b24d273428c87eebbed53caeefa5f999e02ed8d00a273",
+    "pilot-slots.csv": "3a7869391b9299e7e9ffcc7ff95a65572fcfcc20a30b503fab2d219ddb5623f9",
+    "baseline.json": "4bdef8eb22208f8ce8d72529df6eb18839907d9e7f285358597d9dc5d8b33ab6"
+  }
+}

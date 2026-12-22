@@ -1,0 +1,34 @@
+schema_version: 1
+id: community-delivery
+workflow_code: W05
+title: 补丁与社区交付
+maturity: community
+owner_group: workflow-group
+entry_agent: delivery-steward
+stages:
+  prepare:
+    agents: [delivery-steward]
+    skills: [ub-commit-log-convert, ub-patch]
+    outputs: [converted_patches, patch_validation_report]
+  preview:
+    agents: [delivery-steward]
+    skills: [openeuler-auto-push]
+    outputs: [replay_receipt, license_audit, pr_preview]
+    require_personal_fork: true
+    forbid_direct_upstream_push: true
+  state_tracking:
+    agents: [delivery-steward]
+    skills: [openeuler-auto-push]
+    outputs: [platform_state_report]
+optional_skills:
+  - ub-backport
+  - track-ub-community-commits
+knowledge:
+  mode: read_only
+  providers: [local_public_snapshot]
+  offline: local_git_repo_and_templates
+acceptance:
+  - isolated-patch-series-preview
+  - missing-signoff-expected-block
+  - platform-state-stale-on-new-commit
+  - mixed-path-license-and-uapi-check

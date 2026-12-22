@@ -1,0 +1,76 @@
+{
+  "format": "ubbot-b03-rehearsal-and-probe-v1",
+  "synthetic_pipeline_rehearsal": {
+    "ok": true,
+    "profiles": {
+      "calibration_70": {
+        "planned_runs": 70,
+        "max_global_concurrency": 16,
+        "max_client_concurrency": {
+          "OpenCode": 3,
+          "DSH": 3,
+          "Codex": 3,
+          "Claude Code": 3,
+          "Zcode": 2,
+          "Kimi Code": 2,
+          "agy": 2
+        },
+        "cap_violations": []
+      },
+      "daily_400": {
+        "planned_runs": 400,
+        "max_global_concurrency": 16,
+        "max_client_concurrency": {
+          "OpenCode": 3,
+          "DSH": 3,
+          "Codex": 3,
+          "Claude Code": 3,
+          "Zcode": 2,
+          "Kimi Code": 2,
+          "agy": 2
+        },
+        "cap_violations": []
+      },
+      "official_1560": {
+        "planned_runs": 1560,
+        "max_global_concurrency": 16,
+        "max_client_concurrency": {
+          "OpenCode": 3,
+          "DSH": 3,
+          "Codex": 3,
+          "Claude Code": 3,
+          "Zcode": 2,
+          "Kimi Code": 2,
+          "agy": 2
+        },
+        "cap_violations": []
+      }
+    },
+    "magpie_reconcile_verified": true,
+    "grader_5_assessments_verified": true,
+    "note": "Synthetic dry-run verifying scheduling, concurrency caps (3/2/16), reconciliation, and grading logic only; NOT official live model scores."
+  },
+  "live_host_probe": {
+    "available_clients": [
+      "OpenCode",
+      "Codex",
+      "Claude Code",
+      "Kimi Code"
+    ],
+    "missing_clients": [
+      "DSH",
+      "Zcode",
+      "agy"
+    ],
+    "magpie_binary_found": false,
+    "centralized_magpie_gateway_reachable": false,
+    "deepseek_v4_1_flash_live_verified": false,
+    "non_author_blind_check_status": "authored_controls_verified_pending_non_author_blind_check",
+    "live_official_execution_status": "blocked_external_gateway_clients_and_blind_check",
+    "blockers": [
+      "Centralized Magpie gateway & DeepSeek-V4.1-Flash-1214 live endpoint unavailable in offline sandbox",
+      "Missing client binaries on current host PATH: ['DSH', 'Zcode', 'agy']",
+      "50 Phase-1 tasks are authored with 150 controls verified but await non-author human blind validation (已盲验 -> 已冻结)"
+    ]
+  }
+}

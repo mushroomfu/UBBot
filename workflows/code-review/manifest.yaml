@@ -1,0 +1,35 @@
+schema_version: 1
+id: code-review
+workflow_code: W02
+title: 通用代码质量评审（含按需独立复核 W03）
+maturity: community
+owner_group: workflow-group
+entry_agent: code-reviewer
+read_only: true
+supports_ordinary_git_projects: true
+requires_ub_config: false
+requires_logic_repo: false
+stages:
+  initial_review:
+    assessment_code: W02
+    agents: [code-reviewer]
+    skills: [code-review]
+    optional_ub_skills: [kp-code-review-kernel, kp-code-review-userspace]
+    outputs: [code_review_report]
+    default_stop: true
+  on_demand_recheck:
+    assessment_code: W03
+    on_demand: true
+    standalone_entrypoint: false
+    requires_independent_session: true
+    fallback_label_without_independent_session: self_check
+    component: engines/recheck_component.py
+    outputs: [recheck_report]
+knowledge:
+  mode: read_only
+  providers: [local_public_snapshot, self_hosted_mcp]
+  offline: project_sources_only
+acceptance:
+  - cli-column-rename-breaking
+  - cli-column-rename-compatible-control
+  - on-demand-recheck-stale-patch

@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "phase": "phase1_single_tracked_branch_per_repo",
+  "repositories": {
+    "openeuler/kernel": {
+      "logical_branch": "OLK-6.6",
+      "git_branch": "OLK-6.6",
+      "default_license": "GPL-2.0+",
+      "uapi_license": "GPL-2.0+ WITH Linux-syscall-note",
+      "modules": ["UBASE", "UNIC", "CDMA", "UDMA", "UBUS", "UBCTL", "UMMU"]
+    },
+    "openeuler/umdk": {
+      "logical_branch": "24.03-LTS-Next",
+      "git_branch": "master",
+      "default_license": "MIT",
+      "kmod_path_prefix": "src/usock/ums/kmod/",
+      "kmod_license": "GPL-2.0",
+      "modules": ["UDMA"]
+    },
+    "openeuler/libcdma": {
+      "logical_branch": "24.03-LTS-Next",
+      "git_branch": "openEuler-24.03-LTS-Next",
+      "default_license": "MIT",
+      "kernel_headers_prefix": "kernel_headers/",
+      "kernel_headers_license": "GPL-2.0+ WITH Linux-syscall-note",
+      "modules": ["CDMA"]
+    },
+    "openeuler/libummu": {
+      "logical_branch": "24.03-LTS-Next",
+      "git_branch": "openEuler-24.03-LTS-Next",
+      "default_license": "MIT",
+      "kernel_headers_prefix": "kernel_headers/",
+      "kernel_headers_license": "GPL-2.0+ WITH Linux-syscall-note",
+      "modules": ["UMMU"]
+    },
+    "openeuler/ubctl": {
+      "logical_branch": "24.03-LTS-Next",
+      "git_branch": "openEuler-24.03-LTS-Next",
+      "default_license": "MIT",
+      "kernel_headers_prefix": "kernel_headers/",
+      "kernel_headers_license": "GPL-2.0 WITH Linux-syscall-note",
+      "modules": ["UBCTL"]
+    },
+    "openeuler/ubutils": {
+      "logical_branch": "24.03-LTS-Next",
+      "git_branch": "openEuler-24.03-LTS-Next",
+      "default_license": "MIT",
+      "kernel_headers_prefix": "setub/kernel_headers/",
+      "kernel_headers_license": "GPL-2.0+ WITH Linux-syscall-note",
+      "modules": ["UBUS"]
+    }
+  }
+}

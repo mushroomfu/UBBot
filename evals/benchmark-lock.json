@@ -1,0 +1,40 @@
+{
+  "format": "ubbot-benchmark-lock-v1",
+  "ub_benchmark_repo": "openeuler/ub-benchmark",
+  "ub_benchmark_branch": "feat/ubbot-phase1",
+  "ub_benchmark_commit": "838174b34857a548044c5c15d26d90d522d41e8c",
+  "ub_benchmark_main_locked": "8019f77d41d9927968efc896ab0baa172507c1fc",
+  "public_export_release_id": "ub-benchmark-public-phase1-20261215",
+  "public_manifest_sha256": "eff4bd49a9a32f5edb721cb1ba405b22598934c3ed406a3fbe63aa386dc039f8",
+  "public_export_manifest_sha256": "26c578f159626701ad645100c56878b7cda46cb3d65a33f6398e9541e9430414",
+  "internal_suite_sha256": "3fc2efe34569fd73b2c8a22e98e1322e4fd7ed5a8f6b53224264794e77166490",
+  "knowledge_release_id": "public-phase1-5f58c02b-11cb6eed",
+  "suite": "workflow-v1-phase1",
+  "public_task_count": 35,
+  "held_out_task_count": 15,
+  "compatibility_subset_count": 20,
+  "controls_verified_total": 1287,
+  "verification_level": "model_equivalent",
+  "blind_check_status": "authored_controls_verified_pending_non_author_blind_check",
+  "frozen_for_official": false,
+  "model_policy": {
+    "model_name": "DeepSeek V4.1 Flash",
+    "model_id": "deepseek-flash",
+    "model_version": "DeepSeek-V4.1-Flash-1214",
+    "thinking_enabled": true,
+    "reasoning_effort": "high",
+    "allow_model_fallback": false
+  },
+  "concurrency_policy": {
+    "core_workers_per_client": 3,
+    "compat_workers_per_client": 2,
+    "global_cap": 16
+  },
+  "native_build_profile": {
+    "name": "native-replay-v1",
+    "tasks": 20,
+    "required_configurations": 44,
+    "contracts_sha256": "ff909aa336548035c57e76a5e5e8684bfbf545d5f612b957c4cd0b243c1a8f59",
+    "requires_runner_evidence": true
+  }
+}

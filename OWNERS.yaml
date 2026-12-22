@@ -1,0 +1,103 @@
+# UBBot 责任清单与一期专项团队规划（第 8.1 / 8.1.1 / 9.1.1 / 9.1.2 节）
+schema_version: 1
+sig_host: sig-WayCa
+domain_review_sig: sig-UnifiedBus
+mailing_list: wayca@openeuler.org
+
+committer_seats:
+  architecture:
+    scope: [catalog/, docs/governance/, engines/report_schema.py, engines/execution_context.py]
+    primary: seat-arch-primary
+    backup: seat-workflows-primary
+    authorization_status: pending_sig_wayca_platform_sync
+  workflows_and_skills:
+    scope: [workflows/, agents/, skills/, references/]
+    primary: seat-workflows-primary
+    backup: seat-infra-primary
+    authorization_status: pending_sig_wayca_platform_sync
+  infrastructure:
+    scope: [bin/, installer/, engines/catalog_validator.py, evals/, scripts/]
+    primary: seat-infra-primary
+    backup: seat-arch-primary
+    authorization_status: pending_sig_wayca_platform_sync
+
+phase1_team:
+  total_planned_headcount: 9
+  scheduling_policy: rolling_weekly_confirmed_hours
+  groups:
+    - id: workflow-group
+      name: 工作流组
+      headcount: 3
+      tasks: [U01, U02, U04, U06, U10, U17, U19, W01, W02, W03, W04, W05]
+      weekly_update_owner: workflow-lead
+      roles:
+        - id: workflow-lead
+          focus: W01 驱动研发、模块契约、U04 跨仓分析与 W01 通用化技能
+        - id: quality-lead
+          focus: W02 通用代码审查、U19 与 W03 按需复核（U17）
+        - id: delivery-lead
+          focus: W04 故障排查（KDebug）与 W05 补丁社区交付
+      cross_group_backup_for: installer-group
+    - id: installer-group
+      name: 安装器组
+      headcount: 1
+      tasks: [U03, U20, U21, U22]
+      weekly_update_owner: installer-lead
+      single_person_backup: workflow-lead
+      roles:
+        - id: installer-lead
+          focus: 三渠道安装包、七端适配、升级回退、U22 兼容性基线与双版本维护演练
+    - id: knowledge-group
+      name: 知识库组
+      headcount: 2
+      tasks: [U05, U12, U13, U14, U15, U16, U18]
+      weekly_update_owner: knowledge-lead
+      roles:
+        - id: knowledge-lead
+          focus: Wiki 合并（U12）、35 张存量卡迁移（U16）与公开知识包发布（U05）
+        - id: knowledge-platform-lead
+          focus: 本地检索、自建 MCP、每日增量草稿 PR（U14）与 native_review 审批适配（U15/U18）
+    - id: benchmark-group
+      name: Benchmark 组
+      headcount: 2
+      tasks: [B01, B02, B03]
+      weekly_update_owner: benchmark-lead
+      roles:
+        - id: benchmark-lead
+          focus: 50 题题库、评分规则与独立盲验组织（作者与盲验人分离）
+        - id: benchmark-runner-lead
+          focus: 七端运行器、Magpie 双侧计量对账与成绩汇总
+    - id: community-ops-group
+      name: 社区运营组
+      headcount: 1
+      tasks: [U07, U08, U09, U11, U23]
+      weekly_update_owner: community-ops-lead
+      single_person_backup: wg-convener
+      roles:
+        - id: community-ops-lead
+          focus: 看板、双周例会、外部复现、两仓公共入口、迁出仓交接、首发汇总与季度 SIG 评估
+
+workflow_owners:
+  W01: {id: ub-workflow, primary: workflow-lead, backup: delivery-lead}
+  W02: {id: code-review, primary: quality-lead, backup: workflow-lead}
+  W04: {id: kdebug, primary: delivery-lead, backup: quality-lead}
+  W05: {id: community-delivery, primary: delivery-lead, backup: workflow-lead}
+
+assessment_owners:
+  W01: {primary: workflow-lead, verifier: benchmark-lead}
+  W02: {primary: quality-lead, verifier: benchmark-lead}
+  W03: {primary: quality-lead, verifier: benchmark-lead}
+  W04: {primary: delivery-lead, verifier: benchmark-lead}
+  W05: {primary: delivery-lead, verifier: benchmark-lead}
+
+domain_review_contacts:
+  sig: sig-UnifiedBus
+  modules: [UBASE, UNIC, CDMA, UDMA, UBUS, UBCTL, UMMU]
+
+npm_release_stewardship:
+  planned_org: ubbot
+  planned_scope: "@ubbot"
+  planned_package: "@ubbot/cli"
+  primary_publisher: installer-lead
+  backup_publisher: workflow-lead
+  org_registration_status: pending_external_npm_registration

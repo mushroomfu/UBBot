@@ -1,0 +1,30 @@
+schema_version: 1
+id: kdebug
+workflow_code: W04
+title: 故障排查
+maturity: community
+owner_group: workflow-group
+entry_agent: kdebug-triager
+entrypoint_skill: kdebug
+internal_subskills:
+  - kdebug-code
+  - kdebug-env
+  - kdebug-perf
+stages:
+  triage:
+    agents: [kdebug-triager]
+    skills: [kdebug]
+    outputs: [triage_report, handoff_packet]
+progressive_evidence_protocol:
+  hide_future_observations: true
+  allow_insufficient_evidence_restraint: true
+  distinguish_normal_fluctuation: true
+  forbid_fabricated_logs: true
+knowledge:
+  mode: read_only
+  providers: [local_public_snapshot, self_hosted_mcp]
+  offline: local_logs_and_public_snapshot
+acceptance:
+  - known-root-cause-progressive
+  - insufficient-evidence-restraint
+  - normal-fluctuation-baseline

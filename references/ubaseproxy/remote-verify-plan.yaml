@@ -1,0 +1,77 @@
+name: ubaseproxy-remote-llt
+uploads:
+  - local: kernel/drivers/ub/ubaseproxy
+    remote: kernel/drivers/ub/ubaseproxy
+  - local: kernel/drivers/ub/ubase
+    remote: kernel/drivers/ub/ubase
+  - local: kernel/include/ub
+    remote: kernel/include/ub
+  - local: ubaseproxy-ut
+    remote: ubaseproxy-ut
+compile_commands:
+  - >-
+    command -v cmake && command -v ctest && command -v make && command -v g++ &&
+    (python3 -c 'import sys; sys.exit(sys.version_info.major != 3)' || python -c 'import sys; sys.exit(sys.version_info.major != 3)') &&
+    mockcpp="${UB_MOCKCPP_ROOT:-$HOME/test_tools_backup/mockcpp_install}" &&
+    test -f "$mockcpp/lib/libmockcpp.a" &&
+    test -f "$mockcpp/include/mockcpp/mockcpp.hpp" &&
+    mkdir -p ubaseproxy-ut/llt/ut_state
+  - >-
+    bash -lc 'set -o pipefail;
+    cmake -S ubaseproxy-ut/llt -B ubaseproxy-ut/llt/build
+    -DMOCKCPP_ROOT="${UB_MOCKCPP_ROOT:-$HOME/test_tools_backup/mockcpp_install}"
+    2>&1 | tee ubaseproxy-ut/llt/ut_state/configure_output.txt'
+  - >-
+    bash -lc 'set -o pipefail;
+    cmake --build ubaseproxy-ut/llt/build --parallel
+    2>&1 | tee ubaseproxy-ut/llt/ut_state/build_output.txt'
+test_commands:
+  - >-
+    bash -lc 'set -o pipefail;
+    ctest --test-dir ubaseproxy-ut/llt/build --output-on-failure --no-tests=error
+    --output-junit "$(pwd)/ubaseproxy-ut/llt/ut_state/test_results.xml"
+    2>&1 | tee ubaseproxy-ut/llt/ut_state/test_output.txt'
+report_commands:
+  - |
+    python_cmd=''
+    for candidate in "${PYTHON:-}" python3 python; do
+      [ -n "$candidate" ] || continue
+      if "$candidate" -c 'import sys; sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then
+        python_cmd="$candidate"; break
+      fi
+      [ -z "${PYTHON:-}" ] || exit 1
+    done
+    [ -n "$python_cmd" ] || { echo 'Python 3 unavailable' >&2; exit 1; }
+    "$python_cmd" - <<'PY'
+    from pathlib import Path
+    import xml.etree.ElementTree as ET
+    status, code = 'FAIL', 1
+    detail = 'No completed test results'
+    try:
+        root = ET.parse('ubaseproxy-ut/llt/ut_state/test_results.xml').getroot()
+        if root.tag not in {'testsuite', 'testsuites'}:
+            raise ValueError('Unexpected JUnit root')
+        cases = root.findall('.//testcase')
+        failed = [c for c in cases if c.find('failure') is not None or c.find('error') is not None]
+        skipped = [c for c in cases if c.find('skipped') is not None or c.get('status') in {'notrun', 'disabled'}]
+        passed = [c for c in cases if c not in failed and c not in skipped]
+        detail = f'Total: {len(cases)}; passed: {len(passed)}; failed: {len(failed)}; skipped: {len(skipped)}'
+        if passed and not failed and not skipped:
+            status, code = 'PASS', 0
+    except (OSError, ET.ParseError, ValueError) as exc:
+        detail = str(exc)
+    Path('reports').mkdir(exist_ok=True)
+    Path('reports/test_report.md').write_text(
+        f'# UBASEPROXY Remote UT\nStatus: {status}\nexit_code: {code}\nartifact_id: test_report\n\n'
+        + detail + '\n\nSource: original uploaded kernel/drivers/ub/ubaseproxy\n'
+        + 'JUnit: ubaseproxy-ut/llt/ut_state/test_results.xml\n'
+        + 'Logs: ubaseproxy-ut/llt/ut_state/\n', encoding='utf-8')
+    raise SystemExit(code)
+    PY
+artifacts:
+  - remote: reports/test_report.md
+    local: ubaseproxy-ut/test_report.md
+    required: true
+  - remote: ubaseproxy-ut/llt/ut_state/test_results.xml
+    local: ubaseproxy-ut/test_results.xml
+    required: true

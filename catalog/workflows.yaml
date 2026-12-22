@@ -1,0 +1,176 @@
+schema_version: 1
+product: UBBot
+release_line: "1.0.0-preview.1"
+
+# Strictly 4 installable top-level workflow entrypoints (W01, W02, W04, W05).
+# W03 is an on-demand capability under W02 and MUST NOT be registered as a top-level entrypoint.
+entrypoints:
+  - id: ub-workflow
+    workflow_code: W01
+    title: 驱动研发
+    maturity: community
+    owner_group: workflow-group
+    entry_agent: ub-leader
+    manifest_path: workflows/ub-workflow/manifest.yaml
+    entry_skill: ub-workflow
+    required_skills:
+      - ub-workflow
+      - ub-requirement
+      - ub-design
+      - ub-develop
+      - ub-ut
+      - ub-review
+      - ub-patch
+      - ub-compile
+      - ub-puml
+      - ub-deploy
+      - ub-stc-exec
+    optional_skills:
+      - openeuler-iso-install
+      - init-after-iso-install
+      - openeuler-qemu-windows
+    aliases:
+      - ub_dev_entry
+      - ub-entry
+    capabilities:
+      develop:
+        assessment_code: W01
+        maturity: community
+        practice_evidence: historical_ub_sdk_with_reverification_required
+    knowledge:
+      mode: read_only
+      providers: [local_public_snapshot, self_hosted_mcp]
+      offline: local_public_snapshot_or_project_sources
+    acceptance:
+      - ubus-ubutils-interface-change
+      - missing-consumer-repo
+      - stale-source-revision
+
+  - id: code-review
+    workflow_code: W02
+    title: 代码质量评审
+    maturity: community
+    owner_group: workflow-group
+    entry_agent: code-reviewer
+    manifest_path: workflows/code-review/manifest.yaml
+    entry_skill: code-review
+    required_skills:
+      - code-review
+    optional_skills:
+      - kp-code-review-kernel
+      - kp-code-review-userspace
+    aliases:
+      - review
+    # Independent per-capability maturity: W02 initial review and W03 on-demand recheck
+    # are graded independently; W03 never blocks W02 promotion.
+    capabilities:
+      review:
+        assessment_code: W02
+        maturity: community
+        default_action: true
+        standalone_ordinary_project: true
+        practice_evidence: new_workflow_requires_1m_observation
+      recheck:
+        assessment_code: W03
+        maturity: community
+        on_demand: true
+        standalone_entrypoint: false
+        blocks_initial_review: false
+        component_path: engines/recheck_component.py
+        practice_evidence: historical_second_review_reverify_required
+    knowledge:
+      mode: read_only
+      providers: [local_public_snapshot, self_hosted_mcp]
+      offline: project_sources_only
+    acceptance:
+      - cli-column-rename-breaking
+      - cli-column-rename-compatible-control
+      - on-demand-recheck-stale-patch
+
+  - id: kdebug
+    workflow_code: W04
+    title: 故障排查
+    maturity: community
+    owner_group: workflow-group
+    entry_agent: kdebug-triager
+    manifest_path: workflows/kdebug/manifest.yaml
+    entry_skill: kdebug
+    required_skills:
+      - kdebug
+    optional_skills: []
+    internal_subskills:
+      - kdebug-code
+      - kdebug-env
+      - kdebug-perf
+    aliases:
+      - troubleshooting
+    capabilities:
+      debug:
+        assessment_code: W04
+        maturity: community
+        practice_evidence: historical_kdebug_reverify_required
+    knowledge:
+      mode: read_only
+      providers: [local_public_snapshot, self_hosted_mcp]
+      offline: local_logs_and_public_snapshot
+    acceptance:
+      - known-root-cause-progressive
+      - insufficient-evidence-restraint
+      - normal-fluctuation-baseline
+
+  - id: community-delivery
+    workflow_code: W05
+    title: 补丁与社区交付
+    maturity: community
+    owner_group: workflow-group
+    entry_agent: delivery-steward
+    manifest_path: workflows/community-delivery/manifest.yaml
+    entry_skill: openeuler-auto-push
+    required_skills:
+      - openeuler-auto-push
+      - ub-patch
+      - ub-commit-log-convert
+    optional_skills:
+      - ub-backport
+      - track-ub-community-commits
+    aliases:
+      - delivery
+      - patch-delivery
+    capabilities:
+      delivery:
+        assessment_code: W05
+        maturity: community
+        practice_evidence: historical_auto_push_reverify_required
+    knowledge:
+      mode: read_only
+      providers: [local_public_snapshot]
+      offline: local_git_repo_and_templates
+    acceptance:
+      - isolated-patch-series-preview
+      - missing-signoff-expected-block
+      - platform-state-stale-on-new-commit
+
+# All 5 evaluation assessments mapped to the 4 top-level entrypoints
+assessments:
+  W01:
+    entry_workflow: ub-workflow
+    action: dev
+    on_demand: false
+  W02:
+    entry_workflow: code-review
+    action: review
+    on_demand: false
+  W03:
+    entry_workflow: code-review
+    action: recheck
+    on_demand: true
+    standalone_entrypoint: false
+    baseline_disables: recheck_only
+  W04:
+    entry_workflow: kdebug
+    action: debug
+    on_demand: false
+  W05:
+    entry_workflow: community-delivery
+    action: delivery
+    on_demand: false

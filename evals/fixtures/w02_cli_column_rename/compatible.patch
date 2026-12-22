@@ -1,0 +1,13 @@
+diff --git a/cli_tool.py b/cli_tool.py
+--- a/cli_tool.py
++++ b/cli_tool.py
+@@ -3,2 +3,2 @@
+ def format_csv_row(name: str, duration_ms: int) -> dict:
+-    return {"task": name, "duration_ms": duration_ms}
++    return {"task": name, "duration_ms": duration_ms, "duration": duration_ms}
+diff --git a/test_cli_tool.py b/test_cli_tool.py
+--- /dev/null
++++ b/test_cli_tool.py
+@@ -0,0 +1,2 @@
++def test_preserves_duration_ms():
++    assert "duration_ms" in format_csv_row("demo", 12)

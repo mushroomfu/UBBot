@@ -1,0 +1,104 @@
+module: "udma"
+code_roots:
+  - "kernel/drivers/ub/urma/hw/udma/"
+
+phase_references:
+  requirement: [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  design:
+    - architecture.md
+    - api.md
+    - data-structures.md
+    - conventions.md
+    - spec-protocol.md
+    - components/jetty.md
+    - components/jfc-jfr-jfs.md
+    - components/segment.md
+    - components/tid-tp.md
+    - components/eid-doorbell-dfx.md
+  develop:
+    - code-paths.md
+    - api.md
+    - conventions.md
+    - spec-protocol.md
+    - components/jetty.md
+    - components/jfc-jfr-jfs.md
+    - components/segment.md
+    - components/tid-tp.md
+    - components/eid-doorbell-dfx.md
+  test:
+    - test-conventions.md
+    - verification-matrix.md
+    - api.md
+  review:
+    - conventions.md
+    - spec-protocol.md
+    - verification-matrix.md
+    - failure-modes.md
+  patch:
+    - conventions.md
+    - workflow-policy.md
+
+crosscut_references: [workflow-policy.md, failure-modes.md]
+
+execution_policy:
+  test_timing: [pre-dev, post-dev, regression]
+  ut_protocol: batch
+  enabled_substeps:
+    requirement: [retrieve-learning, preserve-request, domain-knowledge, clarify, impact-analysis, spec-basis]
+    design:      [architecture, functional, interface, data-structures, stc]
+    develop:     [implement, spec-helper, format, compile]
+    # test: UT only — deferred 模块暂不执行 run/coverage/regression（待 UT runner 就绪后启用）
+    test:        [ut-gen, mock]
+    # compile 是 develop 子步骤 — 由 ub-develop subagent 内部执行（ub-compile skill）
+    review:      [code-review, completeness, correctness, coherence, spec-review, static-check]
+    patch:       [generate, validate]
+    closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning, history, learnings]
+
+verification:
+  - id: deferred-udma-verification
+    required: true
+    phase: develop
+    verification_level: deferred
+    deferred_reason: "CVO selected skills-first route promotion; real UDMA compile/test verification is deferred."
+    runner:
+      kind: command
+      location: local
+      # --artifact-id must match expected_artifacts below; artifact_files
+      # resolves its output path. The controlled structured wrapper supplies
+      # its generation report directory; standalone calls default to tempdir.
+      argv:
+        - "python3"
+        - "skills/ub-compile/scripts/deferred_verification.py"
+        - "--module"
+        - "udma"
+        - "--reason"
+        - "UDMA route is promoted to ub-leader first; real durable UDMA compile/test runner is deferred by CVO direction."
+        - "--artifact-id"
+        - "compile_report"
+    expected_artifacts: [compile_report]
+  - id: kernel-module-build
+    required: true
+    phase: develop
+    runner:
+      kind: shared-skill
+      location: local
+      entry: ub-compile
+    expected_artifacts: [compile_report]
+
+remote:
+  compile:
+    available: true
+    adapter: "ub-compile"
+    inputs: [patch, detailed_design]
+    outputs: [compile_report]
+    gate:
+      id: compile-pass
+      type: verification-gate
+  deploy:
+    available: false
+
+artifact_overrides: {}
+
+compatibility:
+  legacy_adapter: "udma_team_leader"
+  exit_condition: "Replace deferred verification with a real durable UDMA compile/test runner and keep ub-leader routing stable through cross-individual review."

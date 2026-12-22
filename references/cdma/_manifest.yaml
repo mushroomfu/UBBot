@@ -1,0 +1,100 @@
+module: "cdma"
+code_roots:
+  - "libcdma/"
+  - "drivers/ub/cdma/"
+  - "include/ub/cdma/"
+  - "include/uapi/ub/cdma/"
+
+phase_references:
+  requirement: [architecture.md, api.md, data-structures.md, conventions.md, spec-protocol.md]
+  design:
+    - architecture.md
+    - api.md
+    - data-structures.md
+    - conventions.md
+    - spec-protocol.md
+    - components/queue-ctp.md
+    - components/segment-sva.md
+    - components/events-doorbell.md
+    - components/stop-flow.md
+  develop:
+    - code-paths.md
+    - api.md
+    - conventions.md
+    - spec-protocol.md
+    - components/queue-ctp.md
+    - components/segment-sva.md
+    - components/events-doorbell.md
+    - components/remote-ut.md
+  test:
+    - test-conventions.md
+    - verification-matrix.md
+    - api.md
+    - components/remote-ut.md
+  review:
+    - conventions.md
+    - spec-protocol.md
+    - verification-matrix.md
+    - failure-modes.md
+  patch:
+    - conventions.md
+    - workflow-policy.md
+
+crosscut_references: [workflow-policy.md, failure-modes.md]
+
+execution_policy:
+  test_timing: [post-dev, regression]
+  ut_protocol: batch
+  enabled_substeps:
+    requirement: [retrieve-learning, preserve-request, domain-knowledge, clarify, impact-analysis, spec-basis]
+    design:      [architecture, functional, interface, data-structures, stc]
+    develop:     [implement, spec-helper, format, compile]
+    # test: UT only — build-only 模块暂不执行 run/coverage/regression（待 UT runner 就绪后启用）
+    test:        [ut-gen, mock]
+    # compile 是 develop 子步骤 — 由 ub-develop subagent 内部执行（ub-compile skill）
+    review:      [code-review, completeness, correctness, coherence, spec-review, static-check]
+    patch:       [generate, validate]
+    closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning, history, learnings]
+
+verification:
+  - id: local-cdma-build-only
+    required: false
+    phase: develop
+    verification_level: build-only
+    build_only: true
+    build_only_reason: "Local pre-check only; formal gate is kernel-module-build (ub-compile full-tree compile)."
+    runner:
+      kind: command
+      location: local
+      argv:
+        - "bash"
+        - "skills/ub-compile/scripts/build_only_verify.sh"
+        - "--module"
+        - "cdma"
+    expected_artifacts: [compile_report]
+  - id: kernel-module-build
+    required: true
+    phase: develop
+    runner:
+      kind: shared-skill
+      location: local
+      entry: ub-compile
+    expected_artifacts: [compile_report]
+
+remote:
+  compile:
+    available: true
+    adapter: "ub-compile"
+    inputs: [patch, detailed_design]
+    outputs: [compile_report]
+    gate:
+      id: compile-pass
+      type: verification-gate
+  deploy:
+    available: false
+
+artifact_overrides: {}
+
+compatibility:
+  legacy_adapter: "cdma-workflow"
+  exit_condition: "Close CDMA build-only and hardware/remote-run verification debt with a real transcript or stricter remote_verify plan, while keeping ub-leader routing stable through cross-individual review."

@@ -1,0 +1,10 @@
+schema_version: 1
+external_interfaces:
+  - id: code-challenger
+    source_repo: ub_sdk/logic-vuln-pipeline
+    source_commit: cfb0734d59b54c2d2faf47c8f06e6dc7c2ac6bc8
+    source_path: skills/code-challenger/SKILL.md
+    license: MulanPSL-2.0
+    disposition: external_interface
+    bundled_in_ubbot: false
+    note: "Retained in UB-SDK internal logic-vuln-pipeline. W02 generic code-review runs standalone without this component."

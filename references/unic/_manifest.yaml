@@ -1,0 +1,15 @@
+module: unic
+display_name: UNIC (Unified Network Interface Controller)
+source_repo: openeuler/kernel
+tracked_branch: OLK-6.6
+paths:
+  - drivers/net/ub/unic/
+shared_entry_with: ubase
+remote:
+  deploy:
+    available: false
+    reason: "Hardware EVB deployment disabled in Phase 1 public baseline"
+verification:
+  pre_dev_red_required: false
+  build_modes: [module, rpm]
+  license_rule: GPL-2.0+

@@ -1,0 +1,309 @@
+# 公共 catalog —— lint 据此做闭合校验（机读真相源）
+# artifact / gate id 的机读清单（人读内容说明见 artifact-contracts.md）。
+# shared_adapters 是 runner/delivery adapter 的 allowlist：禁止模块专属 skill 进入。
+# phases / skill_registry 是 skill 清单（只收本仓内可加载的公共 skill）；
+# ub-leader 只用公共 skill。模块专属 UT/审查工具已不注册——统一走公共 ub-ut / ub-review。lint 不校验这两段。
+
+artifacts:                 # 所有合法 artifact id（verification.expected_artifacts / remote inputs·outputs 必须在此）
+  - requirement_analysis      # requirement 阶段产出：需求分析文档
+  - behavior_spec
+  - delta_spec
+  - detailed_design
+  - exploration_notes
+  - implementation_notes
+  - tasks                   # opt-in: 结构化任务清单（- [ ]/- [x]，design→develop）
+  - test_report
+  - compile_report               # develop（compile 子步骤）产出：ub-compile 构建报告
+  - pre_review_report            # develop（pre-review 子步骤）产出：checkpatch/SPDX/Kconfig 预检报告
+  - module_review_report
+  - patch_report
+  - deploy_report                # verify（deploy 子步骤）产出：部署执行报告
+  - stc_exec_report              # verify（stc-exec 子步骤）产出：STC 用例执行报告
+  - archive_report          # closeout.archive 产出
+  - workflow_report
+  - knowledge_events        # closeout.capture-learning: .knowledge/events.ndjson
+  - knowledge_episode       # closeout.crystallize-learning: .knowledge/episode.json
+  - knowledge_candidates    # evidence-backed candidates; never direct formal-reference writes
+  - knowledge_context       # requirement.retrieve-learning: .knowledge/retrieved.json
+  - knowledge_registry_receipt # closeout.register-learning: .knowledge/registry-receipt.json
+  - patch                  # patch 文件（ub-patch 产物，区别于 patch_report 报告）
+  - rpm                    # delivery（remote.compile 产物）
+  - deploy_verify          # delivery（remote.deploy 产物）
+
+# artifact id → change workspace 单文件路径映射（机读真相源；lint 校验 key 闭合 + 值为安全相对路径 + 文件名唯一）。
+# closeout_checklist.py 据此取文件名，禁止再硬编码；runner 写出的报告文件名必须与其
+# manifest expected_artifacts 声明的 id 一致（如 deferred_verification.py --artifact-id、
+# build_only_verify.sh 按 artifact_files 映射写入）。
+# 未列出的 id 不是单文件 workspace 产物：behavior_spec/delta_spec/patch 为目录/glob 形态，
+# rpm/deploy_verify 为远程交付物，knowledge_episode/candidates/registry_receipt 由知识脚本自管路径。
+artifact_files:
+  requirement_analysis: requirement_analysis.md
+  detailed_design: detailed_design.md
+  exploration_notes: exploration_notes.md
+  tasks: tasks.md
+  implementation_notes: implementation_notes.md
+  test_report: test_report.md
+  compile_report: compile_report.md
+  pre_review_report: pre_review_report.md
+  module_review_report: module_review_report.md
+  patch_report: patch_report.md
+  deploy_report: deploy_report.md
+  stc_exec_report: stc_exec_report.md
+  archive_report: archive_report.md
+  workflow_report: workflow_report.md
+  knowledge_events: .knowledge/events.ndjson
+  knowledge_context: .knowledge/retrieved.json
+
+# Only these generated UNTRACKED files may coexist with a clean source HEAD
+# when the change workspace is inside that repository. Tracked files are never
+# exempt. Patterns match path segments, not arbitrary descendant directories.
+workspace_artifact_globs:
+  - "*-stc-output/requirements.json"
+  - "*-stc-output/coverage_matrix.json"
+  - "*-stc-output/dependency_graph.json"
+  - "*-stc-output/*_STC_Testcases.json"
+  - "*-stc-output/*_STC_Testcases.xlsx"
+  - "*-stc-output/generate_*_stc.py"
+  - "*-stc-output/review_report.json"
+  - "*-stc-output/review_report.md"
+  - "*-stc-output/review_summary.txt"
+  - "*-stc-output/scripts/env.sh"
+  - "*-stc-output/scripts/run_stc.sh"
+  - "*-stc-output/scripts/verify_*.sh"
+  - "*-stc-output/stc_logs/*"
+  - ".knowledge/episode.json"
+  - ".knowledge/candidates.json"
+  - ".knowledge/registry-receipt.json"
+  - ".knowledge/.events.lock"
+  - ".knowledge/.episode.json.*.tmp"
+  - ".knowledge/.candidates.json.*.tmp"
+  - ".knowledge/.retrieved.json.*.tmp"
+  - ".knowledge/.registry-receipt.json.*.tmp"
+
+gates:                     # 所有合法 gate id（verification / remote gate 必须在此）
+  - design-gate
+  - red-ok                  # pre-dev 真实 baseline 预期失败门禁
+  - verification-gate
+  - review-gate
+  - patch-gate
+  - compile-pass           # develop（compile 子步骤）内核构建门禁（manifest remote.compile.gate 用）
+  - deploy-ok              # 部署后验证门禁（manifest remote.deploy.gate 用）
+
+gate_types:                # gate.type 合法取值（manifest remote.*.gate.type 必须在此）
+  - verification-gate      # verify 阶段内核构建门禁（compile-pass 用）
+  - post-verify            # 部署后验证门禁（deploy-ok 用）
+
+shared_adapters:           # runner.entry / remote.adapter 的 allowlist（占位待抽取；禁模块专属 skill）
+  - "shared-remote-verification-adapter"
+  - "ub-compile"
+  - "<shared-build-adapter>"
+  - "<shared-rpm-compile-adapter>"
+  - "<delivery-deploy-adapter>"
+
+# ── 机读执行契约（execution_policy 据此校验，让"子步骤启用/执行顺序"可机读可验证）──
+# 各阶段合法子步骤集；模块 _manifest.execution_policy.enabled_substeps 必须是这里的子集。
+substeps:
+  requirement: [retrieve-learning, preserve-request, domain-knowledge, clarify, impact-analysis, spec-basis]
+  design:      [architecture, functional, interface, data-structures, stc]
+  develop:     [implement, spec-helper, format, task-breakdown, compile]   # compile 由 ub-develop subagent 内部执行（加载 ub-compile skill）
+  test:        [ut-gen, mock, run, coverage, regression]
+  review:      [code-review, completeness, correctness, coherence, spec-review, static-check, maintainer-review]
+  patch:       [generate, validate]
+  pre-review:  [syntax-check, checkpatch, spdx-header, kconfig-makefile-deps]
+  deploy:      [rpm-classify, upload, install, reset, verify-modules]
+  ut-exec:     [compile-ut, run-ut, generate-report]   # UT 执行阶段（部署成功后按 profile 另派 ub-ut 执行，无启用模块时拒绝）
+  closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning, history, learnings]
+  explore:      [domain-exploration, code-structure, call-graph-analysis, design-direction]
+  collaboration: [decision-discussion, challenge-review, multi-agent-routing]
+  # 注：stc-exec 已实现（deploy 后由 ub-verify subagent 加载 ub-stc-exec skill 执行），暂不纳入 substeps 词表。
+  # 注：compile 子步骤已并入 develop 词表（ub-develop subagent 单次 dispatch 内部串行执行），verify 不再承载 compile。
+
+# 所有模块都必须启用的最小开发闭环。模块可从 substeps 增加能力，但不可删掉这里的基线。
+# develop/review/closeout 已升级为更严基线（全模块现状均已满足）；patch 统一 generate/validate。
+required_substeps:
+  requirement: [retrieve-learning, preserve-request, clarify, impact-analysis, spec-basis]
+  design:      [functional, interface, data-structures, stc]
+  develop:     [implement, format, compile]
+  test:        [ut-gen]
+  review:      [code-review, completeness, correctness, coherence]
+  patch:       [generate, validate]
+  closeout:    [delivery-report, archive, capture-learning, crystallize-learning, register-learning]
+test_timings: [pre-dev, post-dev, regression]   # pre-dev=TDD RED / post-dev=verify / regression
+ut_protocols: [per-case-recompile, batch]       # UBASE 逐 case 全量重编 = per-case-recompile
+review_disable_reasons: [behavior_spec_absent, implementation_only, cvo_emergency_bypass]
+
+artifact_stages:
+  requirement_analysis: 0
+  behavior_spec: 0
+  delta_spec: 1
+  detailed_design: 1
+  exploration_notes: 0
+  implementation_notes: 2
+  tasks: 1
+  test_report: 6
+  compile_report: 5
+  pre_review_report: 4
+  module_review_report: 7
+  patch_report: 3
+  deploy_report: 8
+  stc_exec_report: 9
+  archive_report: 15
+  workflow_report: 14
+  knowledge_events: 10
+  knowledge_episode: 11
+  knowledge_candidates: 12
+  knowledge_context: 0
+  knowledge_registry_receipt: 13
+  patch: 3
+  rpm: 5
+  deploy_verify: 8
+
+artifact_dependencies:
+  detailed_design:       [requirement_analysis]   # design 阶段以 requirement 阶段产出为输入
+  delta_spec:            [detailed_design]
+  tasks:                 [detailed_design]
+  implementation_notes:  [detailed_design]
+  test_report:           [detailed_design]   # timing-specific prerequisites below; pre-dev must not depend on develop
+  compile_report:         [pre_review_report, implementation_notes, detailed_design]
+  pre_review_report:     [patch_report]   # develop 内部顺序：implement → patch → pre-review → compile
+  module_review_report:  [compile_report, test_report, implementation_notes, detailed_design, delta_spec]
+  patch_report:          [implementation_notes]
+  deploy_report:         [module_review_report]   # verify 在 review-gate 通过后：deploy → stc-exec
+  stc_exec_report:       [deploy_report]
+  knowledge_episode:     [knowledge_events]
+  knowledge_candidates:  [knowledge_episode]
+  knowledge_registry_receipt: [knowledge_candidates]
+  archive_report:        [workflow_report, patch_report]
+  workflow_report:       [patch_report, knowledge_context, knowledge_episode, knowledge_candidates, knowledge_registry_receipt]
+
+# Full prerequisite set for dispatch by timing. Final closeout still checks
+# compile_report independently; a RED report never substitutes for post-dev PASS.
+test_artifact_dependencies:
+  pre-dev: [detailed_design, delta_spec]
+  post-dev: [compile_report, implementation_notes, detailed_design]
+  regression: [compile_report, implementation_notes, detailed_design]
+
+optional_artifact_dependencies:
+  module_review_report: [test_report]   # build-only/deferred 模块（cdma/udma）不产出 test_report，review 时豁免；ummu 有 UT runner（local-ummu-ut-workflow 声明 test_report），不适用本豁免
+
+# ── 语义阶段 → skill 映射（ub-leader 消费；lint 不校验本段）──
+# 阶段用稳定语义 id。skill: null 表示本 skill 内联执行；skill_ref 指向下方 skill_registry 的键。
+phases:
+
+  requirement:
+    description: 需求澄清与影响分析
+    skill: null                         # 本 skill 内联执行
+
+  design:
+    description: 详细设计 + delta spec
+    skill_ref: design                 # ub-design 公共 skill
+    hard_gate: design-gate
+
+  stc-gen:
+    description: STC 测试用例生成（design 阶段硬关门，develop 之前必须完成）
+    skill: null                         # 内联于 ub-design skill（读 stc-design.md 协议）
+    hard_gate: true
+
+  develop:
+    description: 代码实现（阶段语义涵盖 patch + pre-review + compile + compile-fix，由 ub-develop subagent 单次 dispatch 内部串行执行）
+    skill_ref: develop                  # 由模块 manifest.phase_references.develop 指定
+
+  pre-review:
+    description: 编码后编译前质量预检（develop 子步骤）
+    skill: null                         # 本 skill 内联执行
+
+  test:
+    description: 测试生成与执行
+    timing:                              # 由 manifest.test_timing 选择
+      pre-dev:
+        description: TDD RED 期
+      post-dev:
+        description: 开发后验证
+        stc-exec:                        # STC 执行（deploy 后由 ub-verify 执行，已实现）
+          skill: null
+        ut-gen:                          # UT 生成
+          skill_ref: ut_gen
+        ut-exec:                         # UT 执行
+          skill_ref: ut_exec
+      regression:
+        description: 回归基线对比
+
+  compile:
+    description: 内核编译验证（develop 子步骤；由 ub-develop subagent 内部执行）
+    skill_ref: compile
+
+  compile-fix:
+    description: 编译错误自动修复（develop 子步骤；ub-develop subagent 内部闭环）
+    skill: null                         # 本 skill 内联执行
+
+  review:
+    description: 代码审查
+    skill_ref: review
+
+  patch:
+    description: patch 生成与校验（develop 子步骤）
+    sub_phases:
+      - id: patch-gen
+        description: 生成含社区元数据的 patch
+        skill_ref: patch_gen
+      - id: patch-validate
+        description: 社区合规校验
+        skill_ref: patch_validate
+
+  deploy:
+    description: 部署到 EVB
+    skill_ref: deploy
+
+  stc-exec:
+    description: STC 用例执行（deploy 后，由 ub-verify subagent 加载 ub-stc-exec skill 执行）
+    skill: null                         # 由 ub-verify subagent 调度
+
+  ut-exec:
+    description: UT 用例执行（stc-exec 之后或 deploy 之后在目标环境编译并执行 UT）
+    skill_ref: ut_exec
+    implementation_status: available    # 部署成功后由 leader 另派 ub-ut 执行 profile 的 ut-exec（ubaseproxy remote-verify-plan 即 ut-exec runner）
+
+  closeout:
+    description: 交付报告 + archive
+    skill: null                         # 本 skill 内联执行
+
+# 模块 skill_ref 映射表 — 声明模块可能使用的具体 skill（按 skill 名引用）
+# 每个模块在 _manifest.yaml 的 phase_references 中选择具体 skill。
+# skill 一律按 name 调用，不在此声明文件系统路径（仓内/仓外 skill 的安装位置
+# 由各自 skill 注册决定，与本 catalog 解耦）。
+skill_registry:
+  # design
+  design:
+    - name: ub-design
+
+  # develop
+  develop:
+    - name: ub-develop
+
+  # test
+  ut_gen:
+    - name: ub-ut                 # 公共（ub-leader 路由目标）
+  ut_exec:
+    - name: ub-ut                 # 公共（ub-leader 路由目标）
+
+  # compile
+  compile:
+    - name: ub-compile
+
+  # review
+  review:
+    - name: ub-review
+
+  # patch（ub-patch 内部执行 generate + validate 两步）
+  patch_gen:
+    - name: ub-patch
+  patch_validate:
+    - name: ub-patch
+
+  # deploy
+  deploy:
+    - name: ub-deploy
+
+  # diagram
+  puml:
+    - name: ub-puml
