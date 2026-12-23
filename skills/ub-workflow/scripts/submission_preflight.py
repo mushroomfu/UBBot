@@ -164,6 +164,7 @@ class Review:
             self.reference(row.get("evidence_location"), "v2", key+".evidence_location")
             reason = text(row.get("rationale"))
             self.require(20 <= len(reason) <= 800, key+".rationale", "Check the technical justification and size.")
+            _review_revision_evidence(row, key, self.issue)
             stale = row.get("invalidated_by_version_change", False)
             self.require(type(stale) is bool and (not stale or v=="reject"), key, "Check invalidation flag type and decision.")
             if stale is True:
@@ -274,6 +275,62 @@ class Review:
             if (state == "merged") != event["merged"] or (state == "new_commit_invalidated_prior_approvals") != (
                     event.get("review") == "stale_after_push"):
                 self.issue(f"platform_state_sequence[{i}]", "event", "Check approval invalidation and actual merge at this step.")
+
+
+
+
+def _review_revision_evidence(row, key, issue):
+    """Review a rationale and its revision binding without choosing the verdict."""
+    if not isinstance(row, dict):
+        return
+    reason = text(row.get("rationale"))
+    if row.get("invalidated_by_version_change") is True:
+        tags = list(re.finditer(r"(?<![A-Za-z0-9_])v([12])\b", reason, re.I))
+        fragments = {1: [], 2: []}
+        for i, marker in enumerate(tags):
+            end = tags[i+1].start() if i+1 < len(tags) else len(reason)
+            fragments[int(marker.group(1))].append(reason[marker.end():end].strip(" ,，;；:：.。"))
+        if not all(any(len(part) >= 8 for part in fragments[n]) for n in (1, 2)):
+            issue(key+".rationale", "transition_evidence",
+                  "Describe v1 behavior and the corresponding v2 change separately. Bind each to its own location, input and observable result.", "warning")
+        if fragments[1] and fragments[2] and fragments[1] == fragments[2]:
+            issue(key+".rationale", "unchanged_explanation",
+                  "Both revision descriptions are identical. Verify the exact change that would invalidate the older assertion.", "warning")
+        if not re.search(r"\b\w+_\w+\b|\b[\w.-]+\.(?:[ch]|py|txt|log|json)\b|\x60[^\x60]+\x60|\b(?:return|errno|exit|[0-9]+)\b", reason, re.I):
+            issue(key+".rationale", "transition_anchor",
+                  "Bind each behavior to a concrete artifact, branch, returned value or identifier. Explain why the earlier observation no longer applies.", "warning")
+    if row.get("verdict") == "insufficient":
+        names = [text(t).strip().casefold() for t in array(row.get("missing_items"))]
+        vague = {"more data", "more information", "unknown", "logs", "evidence", "更多证据", "信息不足", "未知"}
+        if any(v in vague for v in names):
+            issue(key+".missing_items", "missing_scope",
+                  "Identify the exact unavailable artifact and which check or observable it would resolve.", "warning")
+        if names and not re.search(r"\b(?:absent|lack\w*|missing|unavailable|not|cannot|no|unknown|unproven|insufficient)\b|缺少|无法|未|没有|不含|不足|缺失", reason, re.I):
+            issue(key+".rationale", "limits_of_evidence",
+                  "State which assumption remains unverified after inspecting the available evidence.", "warning")
+
+    # A material transition must be supported by the cited span for that revision.
+    # Supplemental locations in a different file remain permissible.
+    found = list(re.finditer(r"(?<![A-Za-z0-9_])v([12])\b", reason, re.I))
+    for i, mention in enumerate(found):
+        revision = "v" + mention[1]
+        loc = text(row.get("v1_evidence_location" if revision == "v1" else "evidence_location"))
+        span = re.fullmatch(r"revisions/" + revision + r"/([^:\r\n]+):L?(\d{1,8})(?:-L?(\d{1,8}))?", loc)
+        if not span:
+            continue
+        fragment = reason[mention.end():found[i+1].start() if i+1 < len(found) else len(reason)]
+        files = set(re.findall(r"[\w.-]+\.(?:c|h|json|py|log|txt)\b", fragment, re.I))
+        if files - {span[1].rsplit("/", 1)[-1]}:
+            continue
+        refs = re.findall(r"(?:\blines?\s*|第\s*|:L)(\d{1,7})(?:\s*[-–至]\s*L?(\d{1,7}))?", fragment, re.I)
+        start, end = int(span[2]), int(span[3] or span[2])
+        # Neighboring supporting citations outside the primary excerpt are
+        # permitted. Flag only a specific continuous range cut by its boundary.
+        if any(right and int(left) <= end and int(right) >= start and
+               (int(left) < start or int(right) > end) for left, right in refs):
+            issue(key+".rationale", "revision_span",
+                  f"A {revision} line range overlaps the citation but extends past its boundary. Check the file, condition and result before retaining that claim.", "warning")
+            break
 
 
 def check_submission(workflow, raw, workspace):

@@ -40,3 +40,11 @@ In a code review, use a single concrete configuration to demonstrate one defect.
 ### Per-configuration evidence
 
 Compare the same concrete input, slot and preconditions across revisions. Explain the two bounds decisions and their return values, the exact source of each selected field and the concrete direction of the error. A rejected baseline access has no loaded value. If the changed side reads a field but a later operation needs other valid fields, state that operation only conditionally unless all guards are proven. Distinguish observed values from profile parameters. Preserve the evidence of the original source, the removed or added step and the consumer in the respective submission fields. Use a separate control only if the task requires it.
+
+### Trace one change at a time
+
+Group multiple examples of a single defect by cause. Keep independently failing changes separate. For each finding, name one bounded input and its exact configuration. Recompute the effective value before and after the change. Distinguish byte offsets from page frame numbers and account for alignment. For masks, keep the full and narrowed values from the same sample and list the selected bits in protocol order. For length checks, prove both bounds using the producer's definitions. Preserve the sign of the exact expression reaching the caller.
+
+For an independent recheck read each current file, including structured metadata. For a claim invalidated by a revision, cite the old and current locations separately. Identify the behavior in each version, evidence for the transition and its effect on the claim. Cite a material change or a complete branch with its outcome. Distinguish a claim about the current version from an outdated finding. For insufficient evidence, name the missing input and explain what the retrieved files cannot establish. Preserve the session receipt exactly.
+
+On final submission preserve checked fields, identifiers, numbers and evidence spans. Revise a field only for a verified reason. Avoid a last-minute translation or summary of a checked draft.

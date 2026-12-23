@@ -33,3 +33,9 @@ Describe a single falsifiable experiment. Use exactly the same device and stimul
 ### Counterfactual and final delivery
 
 For a suspected loss of an operation, prefer an executable intervention that directly restores that operation on the affected component. Keep the original stimulus and event sequence fixed. Name the existing interface, test condition and one post-operation sampling point. Before attributing causality, establish success independently of the final outcome. Confirm and refute under that same successful operation, with identical success markers, measured count and sampling window. Predict opposite terminal states for the same endpoint. A failed intervention is an inconclusive trial. Use a separate clearly labelled control. If the contract limits the field length, use a compact experiment and verify all three final fields independently.
+
+### Review the experiment before submitting
+
+Start the intervention clause with an executable action and its target. Change one condition and hold the original stimulus, device and workload fixed. State the control, the intervention and when to sample. Record the operation's arguments, completion status and readback for each phase. Distinguish a write from the corresponding read command. Complete cleanup after the measurement.
+
+Label the control and intervention observations separately in the confirmation. Refute the proposed cause by changing the predicted endpoint under the same valid intervention. Keep device identifiers, timing reference, counter units and observation window consistent. An operation that never completed cannot establish a negative outcome. Check the original logs and label proposed measurements as predictions. Check each field against its length limit after editing. Preserve a checked submission without an additional translation pass.

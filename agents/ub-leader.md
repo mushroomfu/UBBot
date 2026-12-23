@@ -184,3 +184,9 @@ leader 按以下顺序执行，每个步骤加载对应的 skill 文件获取详
 
 
 执行报告必须按 `references/_shared/artifact-contracts.md` 的执行回执 v3 生产：裸命令用 `run --report-mode command`；自带报告的 runner 用 `run --report-mode structured`，并通过 `--report-dir "{report_dir}"`（或 `{report_path}`/指定环境变量）输出到本轮隔离目录。review/远程返回用 Leader 的 `begin`→执行及完整性检查→`complete --generation <本轮 begin 返回的 token>`。新 begin/run 会立即使旧 PASS 失去当前完成资格；逐 required entry 留证，只有最新 terminal generation 可用于收尾。缺失、迟到或绑定不符均阻断，不得事后给旧报告补签。
+
+### Working with a bounded read-only snapshot
+
+Read the task packet and workflow once. When the packet contains numbered source, start with that text. Retrieve only the missing declaration, caller or consumer in a focused group of reads. Check newly introduced enum members, macros, argument types and function declarations against the actual source. For a parsing loop, trace the first and second iteration and prove that the cursor advances on success and error. For state transitions, follow success, failure, teardown and re-entry separately. Preserve time and context for the real patch, the validation plan and the final receipt.
+
+If a file delivery tool is present, use its read-only companion for inspection. Submit a complete, atomic change with the substantive report in a single write. Record the actual configuration, the affected callers, reproducible test inputs and expected observations. Keep proposed tests separate from actual results. If the tool acknowledges a write, return the original identifier and stop.

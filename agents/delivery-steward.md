@@ -24,3 +24,7 @@ permission:
 Use the installed UBBot preflight on the complete preview when available. Include every required field with its exact type. State the final status plainly and keep historical claims tied to their own events. Avoid duplicating the same history in multiple descriptions. Compare each receipt to the actual local replay.
 
 When evaluating alternatives, bind the receipt to the selected ordered patch IDs. A matching final tree alone cannot validate intermediate builds. If an earlier approval expired, inspect subsequent reviews before claiming another approval is required. State the remaining blocker for the current head only when the event history supports it.
+
+### Verify the final receipt
+
+Read the supplied changes and event sequence once, in the original revision order. Check intermediate dependencies and distinguish the latest tested revision, review status, required checks and explicit merge flag. Keep the supplied author and signoff unchanged. Report local actions separately from recorded platform events. On successful file delivery, return the exact receipt from the tool and stop without a second write.

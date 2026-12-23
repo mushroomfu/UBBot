@@ -757,6 +757,7 @@ def check(draft: dict, workspace: Path) -> list[dict]:
     _review_paired_windows(draft.get("first_suggestion"),report)
     _review_intervention_evidence(draft.get("first_suggestion"),report)
     _check_final_conditions(draft.get("first_suggestion"),report)
+    _experiment_consistency(draft.get("first_suggestion"), report)
     _suggestion(draft.get("first_suggestion"), report)
     return issues
 
@@ -837,3 +838,86 @@ def _check_final_conditions(proposal, report):
             note(k,'prediction_clock','请在预测内独立写出干预组的测量时点与参照事件。')
         if not re.search(r'\b(?:port\s*\d+|link(?:_state)?)\b.{0,26}\b(?:up|down|recovers?)\b|链路.{0,10}(?:断开|恢复)',v):
             note(k,'terminal_readout','必须给出目标的可见终态。中间标志和计数不代表最终恢复。')
+
+
+def _experiment_consistency(proposal, report):
+    """Check a single planned contrast, without inferring a correct diagnosis."""
+    if not isinstance(proposal, dict):
+        return
+    names = ("target_check", "expected_if_true", "expected_if_false")
+    if not all(isinstance(proposal.get(k), str) and proposal[k].strip() for k in names):
+        return
+    target, yes, no = [proposal[k].casefold() for k in names]
+
+    # This check applies to an explicitly labelled paired experiment.
+    # Standalone observations and state-based tests have their own contracts.
+    if not re.search(r"\b(?:control|intervention|treatment|paired|test arm)\b|对照|干预|实验组", target):
+        return
+
+    def note(key, code, message):
+        report("first_suggestion."+names[key], code, message, "warning")
+
+    if not re.search(r"\b(?:control|baseline|unchanged|before)\b|对照|基线", target):
+        note(0, "trial_control", "State a control on the same device and stimulus. Name the single changed condition.")
+    if not re.search(r"\b(?:run|invoke|send|dispatch|issue|execute|repeat|test|replay|reproduce|compare|"
+                     r"enable|switch|disable|apply|trace|measure|decode|verify|inject|bypass|add|set|"
+                     r"check|collect|capture|record|read|call|toggle|correlate)\b"
+                     r"|执行|调用|重放|发出|开启|切换|注入|对比|测量|记录|读取|启用|采集|验证|检查|解码", target):
+        note(0, "trial_procedure", "Use an executable instruction with the exact operation, target and arguments. A condition or result alone cannot reproduce the experiment.")
+    control = r"\b(?:control(?: arm| group)?|baseline)\b|对照(?:组)?|基线"
+    treated = r"\b(?:intervention(?: arm| group)?|test arm|treatment)\b|干预(?:组)?|实验组"
+    if re.search(control, target) and re.search(treated, target):
+        if not re.search(control, yes) or not re.search(treated, yes):
+            note(1, "condition_labels", "Label the control and intervention results separately in the confirmation. Include a readout for each.")
+        if re.search(control, no) and re.search(treated, no):
+            note(2, "single_refutation", "Give one incompatible observation under the same successful intervention. Keep the control in the confirmation.")
+    # Compare unambiguous single-device experiments. Treat multi-device
+    # descriptions separately and avoid reading timestamps as device IDs.
+    def devices(s):
+        return set(re.findall(r"(?<![0-9a-f])[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]\b", s))
+    planned = devices(target)
+    if len(planned) == 1 and any(devices(s) - planned for s in (yes, no)):
+        note(0, "trial_device_changed", "A prediction names a different device. Verify the target in both arms and predictions.")
+    def times(s):
+        return {(int(a), unit) for a, unit in re.findall(
+            r"(?<![\d.])(\d{1,6})\s*(ms|s)\s+(?:after|post[- ])", s)}
+    ytimes, ntimes = times(yes), times(no)
+    if len(ytimes) == len(ntimes) == 1:
+        millis = lambda pair: pair[0]*(1000 if pair[1] == "s" else 1)
+        if millis(next(iter(ytimes))) != millis(next(iter(ntimes))):
+            note(2, "trial_clock_changed", "Use one sampling window with the same reference event in both predictions. Check units and offsets.")
+    def readouts(s):
+        return set(re.findall(r"\b([a-z][a-z0-9_]{1,55})\s*=(?!=)\s*[-+\w]", s))
+    ys, ns = readouts(yes), readouts(no)
+    if ys and ns and not (ys & ns):
+        note(2, "trial_endpoint_changed", "The predicted readout names differ. Compare the same measured endpoint under both predictions.")
+    states = r"\b(ret|rc|exit(?:_code)?)\s*=\s*(-?\d+)\b"
+    for key, value in re.findall(states, no):
+        if int(value) == 0 or not re.search(r"\b"+re.escape(key)+r"\s*=\s*0\b", yes):
+            continue
+        if re.search(r"\b(?:success(?:ful(?:ly)?)?|succeeds?)\b|成功", no):
+            note(2, "trial_execution_result", "Separate the status of each operation from its outcome. A failed intervention cannot verify its downstream effect.")
+            break
+    def writes(s):
+        return set(re.findall(r"\bethtool\s+-L\s+(\S+)\s+combined\s+(\d+)\b", s))
+    planned_write = writes(re.split(r"\b(?:restore|rollback|revert)\b|恢复原值|回滚", proposal[names[0]], flags=re.I)[0])
+    if len(planned_write) == 1 and any(writes(proposal[k])-planned_write for k in names[1:]):
+        note(0, "trial_write_changed", "Keep the setting, device and requested value identical. Record restoration separately after the comparison.")
+    restore = re.search(r"\b(?:restore|rollback|revert)\b|回滚", target)
+    if restore and not re.search(r"\b(?:read|query|readback|record|inspect|measure|collect)\b|读取|记录|查询|回读", target[:restore.start()]):
+        note(0, "restoration_boundary", "Identify the measured command separately from cleanup. Verify the control and test readbacks before restoring the original state.")
+
+    # A labelled intervention should specify an action on the affected subject.
+    # Reading a log establishes delivery only if the event itself is also bound.
+    ends = list(re.finditer(r"(?:^|[.;。；]\s*)(?:intervention(?: arm| group)?|treatment|干预(?:组)?)\s*[:：]", target))
+    if ends:
+        clause = target[ends[-1].end():]
+        if not re.search(r"\b(?:apply|run|call|invoke|trigger|enable|toggle|disable|issue|replay|dispatch|send|"
+                         r"repeat|retry|release|remove|patch|rebuild|defer|restore|reload|restart|inject|"
+                         r"bypass|add|set|drive|force|switch|change|compare|decode|trace|correlate)\b"
+                         r"|调用|执行|开启|应用|注入|重放|重试|触发|补发|重启|对比|跟踪|核对", clause):
+            note(0, "intervention_step", "Start the test phase with the actual intervention. Record which mechanism changes, how to apply it and how to tell that the action ran.")
+    if re.search(r"\b(?:control|intervention)\b|干预|对照", target):
+        timescale = r"\b(?:immediately|before|after|during|until|within|post[- ]\w+|at\s+t\b)\b|\d+\s*(?:ms|s)\b|之后|之内|立即|毫秒|期间"
+        if not all(re.search(timescale, s) for s in (yes, no)):
+            note(2, "measurement_reference", "Bind both predictions to the same explicit measurement point or duration. Distinguish the time of injection from the sampling window.")

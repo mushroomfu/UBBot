@@ -758,6 +758,7 @@ def check(draft: dict, workspace: Path) -> list[dict]:
     for key, row in verdicts.items():
         if isinstance(row, dict) and row.get("verdict") == "defect_found" and key not in seen:
             error(f"patch_verdicts.{key}.verdict", "unsupported", "有缺陷裁决缺少对应意见。")
+    _review_scenarios(workspace, findings, warn)
     _coverage_recheck(workspace, patches, findings, cache, warn)
     return issues
 
@@ -828,3 +829,87 @@ def _check_consumer_bounds(row, profiles, path, warn):
         warn(path+'.impact','consumer_postcondition','读取与后续调用要分开验证。调用前若还有条件，逐项验证所有参数和独立数组来源。未知值不能推断为指定值，未证实的后果只做条件陈述。')
     if 'ctp_req_vl'in r and 'bitmap' in r and not re.search(r'\b(?:raw bitmap|vl_bitmap|response vl|resp_vl|ubase_ctrlq_query_vl)\b|响应|位图',r):
         warn(path+'.rationale','producer_provenance','独立写明位图来源、映射来源和新旧状态，不要省略改变发生在哪一步。')
+
+
+def _review_scenarios(workspace, findings, warn):
+    """Keep each finding tied to a public example and distinguish inputs from outputs."""
+    try:
+        source = json.loads(_read(workspace, "fixture/review_context.json"))
+    except (OSError, ValueError, TypeError):
+        return
+    values = source.get("environment_parameters") if isinstance(source, dict) else None
+    if not isinstance(values, dict):
+        return
+    profiles = values.get("host_kernel_configs")
+    samples = values.get("sample_register_inputs")
+    responses = values.get("ubase_response_samples")
+    seen = {}
+    for i, finding in enumerate(findings):
+        if not isinstance(finding, dict):
+            continue
+        if not all(isinstance(finding.get(k), str) for k in
+                   ("patch_id", "file", "trigger_condition", "rationale", "impact")):
+            continue
+        path = f"findings[{i}]"
+        trigger = finding["trigger_condition"]
+        why = finding["rationale"]
+        effect = finding["impact"]
+        fields = " ".join((trigger, why, effect))
+        if isinstance(profiles, list) and values.get("hardware_page_size_bytes"):
+            selected = [q for q in profiles if isinstance(q, dict)
+                        and isinstance(q.get("config_id"), str) and q["config_id"]
+                        and re.search(r"\b"+re.escape(q["config_id"])+r"\b", trigger, re.I)]
+            if len(selected) != 1:
+                warn(path+".trigger_condition", "page_profile_scope",
+                     "Name one host configuration for the failing example. Put any independent control in a separate sentence.")
+            else:
+                page = selected[0].get("kernel_page_size_bytes")
+                for s in re.findall(r"(?<!\w)(?:kernel_page_size_bytes|page_size)\s*=\s*(\d{1,12})\b", trigger, re.I):
+                    if type(page) is int and int(s) != page:
+                        warn(path+".trigger_condition", "page_profile_value",
+                             "The host page size in this example differs from its configuration. Check host and hardware units separately.")
+                        break
+            if re.search(r"\b(?:pfn|page frame number)\b", fields, re.I) and re.search(
+                    r"\b(?:pfn|page frame number)\b\s*(?:is|=|by|为|偏移)\s*[-+]?\d+\s*(?:bytes?|字节)\b",
+                    fields, re.I):
+                warn(path+".impact", "frame_units",
+                     "Frame numbers count pages. Report byte offsets separately and account for the base alignment before shifting.")
+            if re.search(r"\b(?:queue_id|jfs_id|queue->id)\b", fields, re.I):
+                chosen = set(re.findall(r"\b(?:queue_id|jfs_id|queue->id)\s*=\s*(\d+)\b", trigger, re.I))
+                if len(chosen) > 1:
+                    warn(path+".trigger_condition", "index_scope",
+                         "Trace one valid index through both revisions. Keep zero, first-positive and same-page controls outside the trigger.")
+        if isinstance(responses, list):
+            if re.search(r"(?<![-\w])EINVAL\s*(?:=|is|\()\s*-\s*\d+", fields):
+                warn(path+".impact", "errno_direction",
+                     "Check the exact forwarded expression. A positive errno constant and its negation have opposite signs. Avoid unsupported numeric values.")
+            if re.search(r"(?<!\w)len\s*<", trigger) and not re.search(
+                    r"(?:\bhdr_len\s*<=\s*len\b|\blen\s*>=\s*hdr_len\b|\blen\s*=\s*\d+\b)", trigger):
+                warn(path+".trigger_condition", "input_interval",
+                     "Verify both bounds in the producing function. Specify a concrete valid length or the full allowed interval with units and symbol definitions.")
+        if not isinstance(samples, list) or not isinstance(values.get("protocol_bit_layout"), dict):
+            continue
+        # Only group reports with a common patch, file and category. A second
+        # independent defect may still be valid, so this remains advisory.
+        category = finding.get("defect_category")
+        if isinstance(category, str) and category:
+            key = (finding["patch_id"], finding["file"], category)
+            if key in seen:
+                warn(path, "overlapping_examples",
+                     f"Compare the mechanism with findings[{seen[key]}]. If one change causes both symptoms, combine the examples. Keep independent defects separate.")
+            else:
+                seen[key] = i
+        examples = [q for q in samples if isinstance(q, dict) and isinstance(q.get("case"), str)
+                    and q["case"] and re.search(r"\b"+re.escape(q["case"])+r"\b", trigger, re.I)]
+        if len(examples) == 1:
+            for key, source_value in examples[0].items():
+                if key == "case" or not isinstance(source_value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", source_value):
+                    continue
+                matches = re.findall(r"\b"+re.escape(key)+r"\s*=\s*(0x[0-9a-fA-F]{1,16}|\d{1,20})\b", trigger, re.I)
+                if not matches or any(int(literal, 16 if literal.lower().startswith("0x") else 10) != int(source_value, 16)
+                                      for literal in matches):
+                    warn(path+".trigger_condition", "register_sample",
+                         f"Check the value of {key} in the stated input sample. Keep the configured mask separate from the decoded result.")
+        if not re.search(r"\bbit\s*\d+|第\s*\d+\s*位", fields, re.I):
+            warn(path+".rationale", "register_bit",
+                 "Relate the set bits of the original mask to the protocol mapping in order. Check the consumer output independently.")
