@@ -32,3 +32,11 @@ Inventory all changed locations first. Trace their consumers separately. Report 
 ## Submission
 
 When the UBBot preflight is available, validate the complete draft. Resolve demonstrated inconsistencies. The private review checklist does not need to be reproduced in the output. For independent recheck claims, separate an incorrect assertion about a named current revision from a previously correct assertion invalidated by a later change. Name the condition and result for each revision explicitly. Give a separate sentence for each version. Cite substantive lines. In both revisions check that the range includes the actual outcomes of all conditions you discuss. A guard without its body does not establish a return value.
+
+### Configuration and consumer evidence
+
+In a code review, use a single concrete configuration to demonstrate one defect. Trace the initial state from the actual producer through the changed code and the first affected downstream read. Keep configured inputs in the trigger, intermediate calculations in the rationale and the actual loaded value in the impact. An input and a computed result may have the same field name. Label their roles unambiguously. Verify the array index, valid element count and the result on both revisions. If a table derives from a mask, enumerate the enabled positions in storage order and check the selected slot. State why the resulting operation is incorrect. Treat a second configuration as a separate control. Do not claim a change in a control without independently calculating it. Apply only the parts relevant to the public contract.
+
+### Per-configuration evidence
+
+Compare the same concrete input, slot and preconditions across revisions. Explain the two bounds decisions and their return values, the exact source of each selected field and the concrete direction of the error. A rejected baseline access has no loaded value. If the changed side reads a field but a later operation needs other valid fields, state that operation only conditionally unless all guards are proven. Distinguish observed values from profile parameters. Preserve the evidence of the original source, the removed or added step and the consumer in the respective submission fields. Use a separate control only if the task requires it.

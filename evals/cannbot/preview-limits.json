@@ -1,0 +1,66 @@
+{
+  "case_budgets": {
+    "scope": "per_assessment",
+    "unit": "single_case_per_client_round_arm",
+    "status": "frozen",
+    "calibration_runs": 70,
+    "same_limits_across_clients_and_arms": true,
+    "limits": {
+      "W01": {
+        "token_limit": 350000,
+        "timeout_seconds": 420
+      },
+      "W02": {
+        "token_limit": 200000,
+        "timeout_seconds": 300
+      },
+      "W03": {
+        "token_limit": 350000,
+        "timeout_seconds": 300
+      },
+      "W04": {
+        "token_limit": 350000,
+        "timeout_seconds": 480
+      },
+      "W05": {
+        "token_limit": 350000,
+        "timeout_seconds": 540
+      }
+    }
+  },
+  "model": {
+    "model_name": "DeepSeek V4.1 Flash",
+    "model_id": "deepseek-flash",
+    "model_version": "DeepSeek-V4.1-Flash-1214",
+    "thinking_enabled": true,
+    "reasoning_effort": "high",
+    "allow_model_fallback": false
+  },
+  "served": "deepseek-v4-1-flash-261214",
+  "mapping": "cannbot/deepseek-v4.1-flash",
+  "client_versions": {
+    "dsh": "0.3.0-rc.4",
+    "opencode": "1.2.25",
+    "claude": "2.1.278 (Claude Code)",
+    "codex": "codex-cli 0.155.0",
+    "zcode": "0.18.0",
+    "kimi": "2.1.1",
+    "agy": "1.6.1"
+  },
+  "official": false,
+  "grader": "V6.24",
+  "programs": {
+    "W01": "6103b9e5907c4effe0b5d781065e5eb8635a7da727978dbb6e734e88168827b5",
+    "W02": "0ba31657723fae5a43738123ada2029311f90499ef3d5f8f5c8eadaa7644037a",
+    "W03": "86539e27d420a4a59ca50ed85fcdf393629338fd9cf0573ae134c491e92e6004",
+    "W04": "3ca65d02f3a274f5821bf37a7ee04ad8239cb27ae5968ede0337d4c06bea36f9",
+    "W05": "324dc5f3d93e94015ba19554207e98a5172295f757d210b092d5be9f5ecaf52e"
+  },
+  "knowledge": "public-phase1-5f58c02b-11cb6eed",
+  "workflow_sources": {
+    "agents/kdebug-triager.md": "197acdd99a23b386bf7ad902968f2aa441d886c5e72f9df93ef28e2f1e488992",
+    "agents/code-reviewer.md": "9c02868fb690a4c1c2a9c0c38e3f8dd7516a63c706054b9569e62634eeceba1d",
+    "skills/ub-workflow/scripts/preflight_w02.py": "2d3d0bb4fe8e43a2c0da273a546fe1ec1c3158752105eba902857e99f35c029c",
+    "skills/ub-workflow/scripts/preflight_w04.py": "cf64a07fa583499c746d201a3305540470d6bda3151139836180995f52e35b76"
+  }
+}

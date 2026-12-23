@@ -617,6 +617,73 @@ def _coverage_recheck(workspace, patches, findings, cache, warn):
                      f"Recheck the analogous edit in {name}, hunk {idx+1}, independently. If a separate consumer is affected, give it its own evidence and impact. Do not infer a defect from textual similarity.")
 
 
+
+def _profile_examples(workspace, row, path, warn):
+    """Warn about ambiguous examples, using the staged public configuration only."""
+    try:
+        settings = json.loads(_read(workspace, "fixture/review_context.json"))
+        profiles = settings["environment_parameters"]["qos_vl_profiles"]
+    except (KeyError, OSError, TypeError, ValueError):
+        return
+    if not isinstance(profiles, list):
+        return
+    trigger = row["trigger_condition"].lower()
+    impact = row["impact"].lower()
+    _profile_consequence(row, path, warn)
+    _review_lane_scopes(row,profiles,path,warn)
+    _check_consumer_bounds(row,profiles,path,warn)
+    named = [p for p in profiles if isinstance(p, dict) and isinstance(p.get("profile_id"), str)
+             and re.search(r"\b"+re.escape(p["profile_id"].lower())+r"\b", trigger)]
+    if len(named)==1 and re.search(r"\b(?:req_vl|resp_vl)\b",trigger,re.I):
+        if not re.search(r"\b(?:mask|bitmap|ctrlq_vl_bitmap)\b",trigger,re.I):
+            warn(path+".trigger_condition","input_state","Identify the source state that selects the example, including any mask supplied by the profile. Do not use the loaded result as the configured value.")
+    if len(named) != 1:
+        warn(path+".trigger_condition", "example_scope",
+             "Use one named example per finding. Separate any control in the explanation and check it independently.")
+        return
+    profile = named[0]
+    measurements = re.findall(r"\breads\s+req_vl\s*=\s*(\d+)\b",trigger)
+    if measurements and "cdma_cfg_ctp_vl" in trigger:
+        # Never treat a consumer readback as the user's configured input.
+        trigger = re.sub(r"\breads\s+req_vl\s*=\s*\d+\b","",trigger)
+        if any(str(profile.get("resp_vl")) != value for value in measurements):
+            warn(path+".trigger_condition","check_readback",
+                 "Trace the selected table element independently from the configured request and response lanes.")
+    for field in ("req_vl", "resp_vl", "ctrlq_vl_bitmap"):
+        literals = re.findall(r"\b"+field+r"\s*=\s*(0x[0-9a-f]{1,16}|[0-9]{1,16})\b", trigger)
+        try:
+            expected = int(str(profile[field]), 0)
+            mismatch = any(int(x, 0) != expected for x in literals)
+        except (KeyError, ValueError):
+            continue
+        if mismatch:
+            warn(path+".trigger_condition","input_vs_output",
+                 "Check assignments against the selected profile. Describe any observed output separately in impact.")
+    if re.search(r"\b(?:stale|missing|unpopulated)\b",impact) and not re.search(
+            r"\b(?:sl_idx|index|slot)\s*(?:=|is)?\s*\d+|\[\d+\]",impact):
+        warn(path+".impact","consumer_result",
+             "A stale or absent entry can have different effects. Trace one exact selected index, table value and externally visible result.")
+    if not re.search(r"\b(?:sl_idx|index|slot)\b|索引|下标",impact) or not re.search(
+            r"\b(?:\w+\s*\(|\w+_vl\s*\[)|消费者|调用方",impact):
+        warn(path+".impact","consumer_example",
+             "Trace the example through a specific consumer, including its checked index and actual result. Distinguish control behavior from this input.")
+
+
+
+def _profile_consequence(row,path,warn):
+    trigger=row["trigger_condition"];reason=row["rationale"];effect=row["impact"]
+    if not re.search(r"\b(?:req_vl|resp_vl|ctp_req_vl|request vl|response vl)\b",trigger+" "+reason,re.I):
+        return
+    if not re.search(r"(?:\b(?:index|sl_idx|slot)\s*(?:=|is)?\s*\d+|\b(?:ctp_)?(?:req|resp)_vl\s*\[\d+\])",trigger+" "+effect,re.I):
+        warn(path+".impact","index_witness","Trace one in-scope input into a specific table position. Check the array length and compare the real element loaded with the configured input.")
+    if not re.search(r"bitmap|0x[0-9a-f]+", trigger+" "+reason,re.I):
+        warn(path+".rationale","source_state","Show how the initial table was populated from the source input. Do not assume that a stale entry exists.")
+    if len(set(re.findall(r"\bprofile_[a-z_0-9]+\b",trigger+" "+effect,re.I)))>1:
+        warn(path+".trigger_condition","control_isolation","The explanation spans multiple profiles. Calculate each independently. A changed implementation need not change the observed value in the control.")
+    if re.search(r"stale|missing|unpopulated",effect,re.I) and not re.search(r"(?:=\s*|(?:VL|lane)\s+)\d+",effect,re.I):
+        warn(path+".impact","observed_mismatch","Use one precise downstream consequence and show why it differs. A possible missing value is not a concrete example.")
+
+
 def check(draft: dict, workspace: Path) -> list[dict]:
     """Return diagnostics in stable input order without modifying the report."""
     issues = []
@@ -686,9 +753,78 @@ def check(draft: dict, workspace: Path) -> list[dict]:
         if all(_text(row.get(field)) for field in required):
             _changes(row, path, hunks, warn)
             _check_owner(workspace, row, path, patch, hunks, warn)
+            _profile_examples(workspace, row, path, warn)
             _numerical(row, path, coverage + "\n" + _coverage(row), warn)
     for key, row in verdicts.items():
         if isinstance(row, dict) and row.get("verdict") == "defect_found" and key not in seen:
             error(f"patch_verdicts.{key}.verdict", "unsupported", "有缺陷裁决缺少对应意见。")
     _coverage_recheck(workspace, patches, findings, cache, warn)
     return issues
+
+
+def _review_lane_scopes(row,profiles,path,warn):
+    """Check independent numerical examples against the provided public profiles."""
+    by_name={str(x['profile_id']).lower():x for x in profiles if isinstance(x,dict)and x.get('profile_id')}
+    if not by_name:return
+    pattern=r'\b(?:'+'|'.join(map(re.escape,by_name))+r')\b'
+    names=re.findall(pattern,row['trigger_condition'].lower())
+    if len(set(names))!=1:return
+    def note(field,code,msg):warn(path+'.'+field,code,msg)
+    for field in ('trigger_condition','rationale','impact'):
+        text=row[field].lower()
+        points=list(re.finditer(pattern,text))
+        for i,match in enumerate(points):
+            part=text[match.end():points[i+1].start()if i+1<len(points)else None]
+            entry=by_name[match[0]]
+            try:
+                mask=int(entry['ctrlq_vl_bitmap'],0)
+                raw=[j for j in range(mask.bit_length()) if mask>>j&1]
+                mapped=[entry['ue_sl_vl_map'][str(j)] for j in entry['ctp_sl']]
+            except (KeyError,TypeError,ValueError):continue
+            if any(int(m,16)!=mask for m in re.findall(r'(?:mask|bitmap|掩码)\s*=?\s*(0x[a-f0-9]+)',part)):
+                note(field,'scoped_mask','逐个配置核对名称与掩码。把对照配置和主例分段说明，不能共用一个位图。')
+            if mapped==raw:
+                if any(int(v)!=len(raw) for v in re.findall(r'ctp_vl_num\s*=\s*(\d+)',part)):
+                    note(field,'control_count','对照计数必须与该配置有效位数及映射结果一致。')
+            if not re.search(r'baseline|original|mapped|原始映射|基线',part):
+                for pos,val in re.findall(r'ctp_req_vl\[(\d+)\]\s*=\s*(\d+)',part):
+                    if int(pos)>=len(raw) or raw[int(pos)]!=int(val):
+                        note(field,'table_position','按声明的枚举顺序重新展开位图。数组位置与实际通道值是两个量。')
+                        break
+    effect=row['impact']
+    if not re.search(r'\b(?:wrong|incorrect|mismatch|misconfig\w*|mix\w*|conflict|invalid)\b|错误|误用|混用|错配|冲突',effect,re.I):
+        note('impact','explicit_effect','从调用者视角解释该值具体导致何种影响。若存在错配，明确写出期望值、实际值及方向。')
+    if len(set(re.findall(pattern,(' '.join(row[k]for k in ('rationale','impact'))).lower())))>1:
+        note('rationale','isolate_control','每个配置单独说明来源、索引和结果。仅对照没有差异时，应限定否定结论的作用范围。')
+
+
+def _check_consumer_bounds(row, profiles, path, warn):
+    """Check each selected slot against its own producer and evaluation phase."""
+    fields=[row.get(k)for k in ('trigger_condition','rationale','impact')]
+    if not all(isinstance(x,str)for x in fields):return
+    t,r,a=(s.lower().replace(chr(96),'') for s in fields)
+    if not re.search(r'\bcdma_cfg_ctp_vl\b|\bctp_req_vl\b',a):return
+    chosen=[p for p in profiles if isinstance(p,dict)and isinstance(p.get('profile_id'),str)and re.search(r'\b'+re.escape(p['profile_id'])+r'\b',t)]
+    if len(chosen)!=1:return
+    try:
+        p=chosen[0];mask=int(p['ctrlq_vl_bitmap'],0)
+        if not 0<mask<1<<16:return
+        raw=[i for i in range(16)if mask&(1<<i)]
+        mapped=[p['ue_sl_vl_map'][str(i)]for i in p['ctp_sl']]
+    except (ValueError,TypeError,KeyError):return
+    indexes={int(v)for v in re.findall(r'\bsl_idx\s*=\s*(\d{1,4})\b',a)}
+    if len(indexes)>1:
+        warn(path+'.impact','mixed_slot_effect','每个索引独立推导。对照与主例分句，区别数组容量和有效计数。')
+    if len(indexes)!=1:return
+    i=next(iter(indexes))
+    if i>=len(mapped):
+        if re.search(r'expected (?:request vl|req_vl)|should (?:return|read) \d+|预期请求|应读取|应返回\s*\d',a):
+            warn(path+'.impact','rejected_slot_value','该基线索引超出有效映射数。拒绝访问与读取配置值是不同结果，不能把合法槽位的值当作被拒绝访问的返回值。')
+        if not re.search('einval|reject|拒绝',a):
+            warn(path+'.impact','baseline_decision','请在同一索引核对基线是否接受访问及真实返回结果。')
+    if i<len(raw) and any(int(v)!=raw[i]for v in re.findall(r'cfg->req_vl\s*=\s*(\d{1,4})\b',a)):
+        warn(path+'.impact','selected_value','消费值和所述位图按位枚举的该索引不一致。先核实当前配置、数组和索引。')
+    if re.search(r'\b(?:programs|programmed|invoked|called|calls|passes \d+ to)\b|下发|调用|硬件',a)and not re.search(r'only if|depends on|assuming|provided that|仅当|若|取决于|前提|条件成立',a):
+        warn(path+'.impact','consumer_postcondition','读取与后续调用要分开验证。调用前若还有条件，逐项验证所有参数和独立数组来源。未知值不能推断为指定值，未证实的后果只做条件陈述。')
+    if 'ctp_req_vl'in r and 'bitmap' in r and not re.search(r'\b(?:raw bitmap|vl_bitmap|response vl|resp_vl|ubase_ctrlq_query_vl)\b|响应|位图',r):
+        warn(path+'.rationale','producer_provenance','独立写明位图来源、映射来源和新旧状态，不要省略改变发生在哪一步。')

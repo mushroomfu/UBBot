@@ -623,6 +623,123 @@ def _suggestion(suggestion, report):
         warn(fields[2], "multiple_outcomes", "Verify each alternative independently. Keep a single decisive observed outcome for the same device, write, arguments and condition. Remove unrelated faults.")
 
 
+
+def _reset_contrast(draft, symptom, report, root):
+    """Inspect the incident supplied to both arms, never enumerate withheld observations."""
+    initial = str(symptom.get("initial_symptom","")).lower()
+    if "reset" not in initial or not re.search(r"\b(?:elr|recovery)\b", initial):
+        return
+    _review_chain(draft, root, report)
+    proposal = draft.get("first_suggestion")
+    if not isinstance(proposal,dict):
+        return
+    target, yes, no = [str(proposal.get(k, "")).lower()for k in
+                       ("target_check","expected_if_true","expected_if_false")]
+    def warning(key,code,msg):
+        report("first_suggestion."+key, code, msg, "warning")
+    paired = re.search(r"paired trial|baseline|control|compa(?:re|rison)|对照|基线",target)
+    operation = re.search(r"dispatch|invoke|direct|issue|send|bypass|调用|下发|绕过",target)
+    if not operation and not paired:
+        warning("target_check","distinguishing_action",
+                "Identify the operation that distinguishes competing causes. Specify an intervention or a matched control, varying one condition.")
+    if paired and not re.search(r"same|repeat|paired|non-elr (?:injection|himac reset)|相同|重复|同一",target):
+        warning("target_check","same_trigger",
+                "Bind both phases to the same device and event. Identify what changes across the two trials.")
+    for field,text in (("expected_if_true",yes),("expected_if_false",no)):
+        if not re.search(r"reset|pulse|counter|opcode|复位|计数",text) or not re.search(
+                r"\blink(?:_state)?\b|\bport\s*\d*\b|链路|端口",text):
+            warning(field,"endpoint_outcome",
+                    "Include both the operation's observable result and the end-user symptom in this prediction. Keep the target and measurement window fixed.")
+        if paired and not re.search(r"after|post-|once|following|恢复后|结束后|完成后",text):
+            warning(field,"observation_window","Define the post-event measurement window explicitly.")
+    if re.search(r",\s*or\b|;\s*or\b|或者|或是",no):
+        warning("expected_if_false","competing_refutations",
+                "Use one decisive opposite outcome under the same test condition.")
+    refs=draft.get("observed_evidence_refs",[])
+    if isinstance(refs,list) and len({s.split(":")[0] for s in refs if isinstance(s,str)}) < 2:
+        report("observed_evidence_refs","timeline",
+               "Verify the event order and the first decision against actual observations, including the post-recovery result. Attribute each emitter separately.", "warning")
+
+
+    # Inspect only evidence already requested by the session, using citation ranges.
+    citations = {}
+    for ref in refs if isinstance(refs,list) else []:
+        m=_REF.fullmatch(ref) if isinstance(ref,str) else None
+        if not m:
+            continue
+        begin,end=int(m[2]),int(m[3] or m[2])
+        if 0<=end-begin<100:
+            citations.setdefault(m[1],set()).update(range(begin,end+1))
+    for oid,numbers in citations.items():
+        try:
+            lines=_read(root,"fixture","observations",oid+".log").decode("utf-8-sig").splitlines()
+        except (OSError,UnicodeError):
+            continue
+        covered=" ".join(line for i,line in enumerate(lines,1) if i in numbers)
+        if not re.search(r"reset|recover", covered, re.I):
+            continue
+        for kind,pat in (("decision",r"(?:gate (?:open|blocked)|early return|returns early)"),
+                         ("measurement",r"link_state=(?:up|down).*reset_cnt=")):
+            locations={i for i,line in enumerate(lines,1) if re.search(pat,line,re.I)}
+            if locations and not locations.intersection(numbers):
+                report("observed_evidence_refs","timeline_"+kind,
+                       "Check the "+kind+" in "+oid+" against the cited range. Connect the event, decision and result on the same device. Verify the emitter independently of the component reporting the symptom.", "warning")
+        receipts=draft.get("observation_receipts",{})
+        item=receipts.get(oid,{}) if isinstance(receipts,dict) else {}
+        fact=item.get("supporting_fact","") if isinstance(item,dict) else ""
+        if (isinstance(fact,str) and re.search(r"requested|queued|reported",fact,re.I)
+                and re.search(r"gate blocked|early return|exited without",covered,re.I)
+                and not re.search(r"gate|block|skip|return|without|cnt|link_state|未执行|拒绝",fact,re.I)):
+            report("observation_receipts."+oid,"request_vs_result",
+                   "The cited excerpt describes an initiating event. Include a verbatim observation distinguishing what actually happened after it.", "warning")
+
+
+"""Extra submission checks use only client-visible sources and requested observations."""
+def _review_chain(draft, root, report):
+    import re
+    refs = draft.get("observed_evidence_refs") or []
+    cited = {}
+    for ref in refs if isinstance(refs, list) else []:
+        m = _REF.fullmatch(ref) if isinstance(ref,str) else None
+        if not m: continue
+        start, stop = int(m[2]), int(m[3] or m[2])
+        if start <= stop < start+100:
+            cited.setdefault(m[1],set()).update(range(start,stop+1))
+    sources, passages, owners = {},{},set()
+    for k,lines in cited.items():
+        try:
+            rows = _read(root,"fixture","observations",k+".log").decode("utf-8-sig").splitlines()
+        except (OSError,UnicodeError):continue
+        passages[k]=(rows,lines)
+        for line in rows:
+            inventory = re.search(r"\bdrivers=\[([a-zA-Z0-9_, ]+)\]",line)
+            if inventory:
+                sources.update({"src"+str(i+1):s.strip().upper() for i,s in enumerate(inventory[1].split(","))})
+    for k,(rows,lines) in passages.items():
+        for n,line in enumerate(rows,1):
+            sender=re.search(r"\b(src[0-9]+)\b",line)
+            if sender and sender[1] in sources and re.search(r"\b(?:pulse issued|issued via|dispatching|gate blocked|returns? early)\b",line,re.I):
+                owners.add(sources[sender[1]])
+        interesting = [i for i,text in enumerate(rows,1)if re.search(r"test_and_clear_bit\(|reset gate (?:open|blocked)|pulse issued via|no pending \w+ reset bit",text,re.I)]
+        if interesting and not set(interesting).issubset(lines):
+            report("observed_evidence_refs","decision_and_dispatch",
+                   "Check the lines proving the decision, dispatch or skip and its resulting state in "+k+". Quote a discriminating action or result, not a request alone.","warning")
+    if owners and str(draft.get("primary_module","")).upper() not in owners:
+        report("primary_module","event_owner",
+               "Resolve the source index against the sorted driver inventory. The component issuing the operation differs from the selected module. Distinguish the decision owner from the component that reported the symptom.","warning")
+    proposal=draft.get('first_suggestion')
+    if not isinstance(proposal,dict):return
+    positive=str(proposal.get("expected_if_true",""))
+    negative=str(proposal.get("expected_if_false",""))
+    if re.search(r"\bor\b|或者",negative,re.I):
+        report("first_suggestion.expected_if_false","single_counterexample",
+               "State one unambiguous observation that rules out the cause for the same device and phase. Avoid alternative events, even if related.","warning")
+    if re.search(r"reset",positive,re.I) and re.search(r"\b(?:cnt|count|counter)\b|_cnt\b",positive,re.I):
+        for field,text in (('expected_if_true',positive),('expected_if_false',negative)):
+            if not re.search(r"\b(?:cnt|count|counter)\b|_cnt\b",text,re.I) or not re.search(r"after|once|following|post-|恢复后",text,re.I):
+                report("first_suggestion."+field,"same_readouts","Use the same quantitative readout after the tested transition in both predictions.","warning")
+
+
 def check(draft: dict, workspace: Path) -> list[dict]:
     """Inspect a submission against the respondent's staged public workspace."""
     issues = []
@@ -636,5 +753,87 @@ def check(draft: dict, workspace: Path) -> list[dict]:
     task, initial, symptom = _public(workspace, report)
     _schema(draft, symptom, report)
     _evidence(draft, workspace, (task, initial), symptom, report)
+    _reset_contrast(draft, symptom, report, workspace)
+    _review_paired_windows(draft.get("first_suggestion"),report)
+    _review_intervention_evidence(draft.get("first_suggestion"),report)
+    _check_final_conditions(draft.get("first_suggestion"),report)
     _suggestion(draft.get("first_suggestion"), report)
     return issues
+
+
+def _review_paired_windows(proposal, report):
+    """Warn about evidence consistency, never infer a cause from a proposed outcome."""
+    if not isinstance(proposal,dict):return
+    action,yes,no=[str(proposal.get(k,'')).lower()for k in ('target_check','expected_if_true','expected_if_false')]
+    if not re.search(r"\b(?:paired|baseline|control|trial|intervention)\b|对照|试验",action):
+        return
+    windows=[set(re.findall(r"\b(\d+)\s*ms\b",part))for part in (action,yes,no)]
+    if any(windows) and (not all(windows) or len(set.union(*windows))>1):
+        report('first_suggestion','timing_consistency','Use the same explicit observation window for the procedure and both predictions. Check units.', 'warning')
+    if not re.search(r"\b(?:control|baseline)\b|对照|基线",yes):
+        report('first_suggestion.expected_if_true','control_readout','Bind the confirming result to the condition under test and also give the control measurement.', 'warning')
+    def counters(text):return set(re.findall(r"\b\w+_(?:cnt|count)\b",text))
+    if counters(yes) and not(counters(yes)&counters(no)):
+        report('first_suggestion.expected_if_false','same_counter','Confirm and refute using the same counter and target state. Name the measured quantity in each prediction.', 'warning')
+    for field,txt in (('target_check',action),('expected_if_true',yes),('expected_if_false',no)):
+        for clause in re.split(r"[.;]|\bthen\b",txt):
+            bits=re.findall(r"\b([a-z0-9_]+)\s*=\s*([01])\b",clause)
+            if len(set(bits))>len({k for k,_ in bits}) and not re.search(r"\b(?:before|after|control|while|versus|from|compared)\b",clause):
+                report('first_suggestion.'+field,'phase_conflict','The same state variable has two values in one clause. Verify the order of transitions and separate the phases.', 'warning')
+                break
+
+
+def _review_intervention_evidence(proposal, report):
+    """Audit only the proposed test. Never import the grader or infer outcomes."""
+    if not isinstance(proposal,dict):return
+    a,y,n=[' '.join(str(proposal.get(k,'')).lower().split()) for k in ('target_check','expected_if_true','expected_if_false')]
+    if not a or not y or not n:return
+    if not re.search(r'\b(?:reset|resume|elr|link_state)\b|链路|复位',a):return
+    def note(k,msg):report('first_suggestion',k,msg,'warning')
+    if not re.search(r'\b(?:intervention|treated|test arm)\b|干预|试验组',a):
+        note('tested_arm','明确指出对照和干预各执行什么，保持对象、输入和测量时点可比。')
+    if re.search(r'\bor\b|或者|任选|二选一',a+' '+n):
+        note('unique_action','只选一项实际可执行的干预和一条反证，避免备选动作或不同故障的并列结果。')
+    if re.search(r'\b(?:reset|resume|elr|link_state)\b|链路|复位',a):
+        link=r'\b(?:port\s*\d+|link(?:_state)?)\b.{0,24}\b(up|down)\b|链路.{0,10}(恢复|断开|未恢复)'
+        def states(text):
+            return {x or y for x,y in re.findall(link,text)}
+        parts=re.split(r'[.;]\s*(?=(?:the )?(?:control|intervention)\b)|[；。]\s*(?=干预|对照)',y)
+        treated=next((v for v in parts if re.search(r'\bintervention\b|干预',v)),y)
+        if not states(treated) or not states(n) or states(treated)&states(n):
+            note('target_outcome','确认和反证均需写同一目标在干预后的相反可见状态。仅有握手、命令或计数无法验证最终效果。')
+        if not re.search(r'\b(?:post[- ]resume|after (?:elr )?resume|after (?:the )?(?:reset|pulse))\b|恢复后|复位后|脉冲后',a):
+            note('sampling_point','用相同参照事件给出恢复后的采样窗口，不要把注入偏移与采样时刻混用。')
+        if re.search(r'\b(?:re-?issue|dispatch|directly|bypass|preserv\w*)\b|补发|直接|绕过',a) and (
+                not re.search(r'\b(?:ret|rc|status)\s*=\s*(?:0|success)\b|执行成功',n)
+                or re.search(r'(?:_cnt|count)\s*=\s*0\b|未发出',n)):
+            note('refutation_success','若通过补发或绕过验证因果，反证也要在干预确实成功的前提下观察目标。干预未执行应列为实验无效。')
+        for text in (treated,n):
+            if not re.search(r'(?:_cnt|count)\s*(?:=|>=|stays|reads|remains|increments to)\s*\d+|计数.{0,6}\d+',text):
+                note('quantified_observation','正反读值都要给出可复测的计量值，并明确所属分支和观测窗口。')
+                break
+
+
+def _check_final_conditions(proposal, report):
+    """Cross-check the planned operation, the proof it ran and the measured endpoint."""
+    if not isinstance(proposal,dict):return
+    names=('target_check','expected_if_true','expected_if_false')
+    if not all(isinstance(proposal.get(k),str) and proposal[k] for k in names):return
+    a,y,n=(proposal[k].lower() for k in names)
+    if not re.search(r'\b(?:reset|elr|resume|link_state|link)\b|复位|链路',a):return
+    def note(field,code,msg):report('first_suggestion.'+field,code,msg,'warning')
+    for k in names:
+        size=len(proposal[k])
+        if 325<size<=400:note(k,'remaining_chars',f'当前 {size}/400 字符，仅余 {400-size}。终稿删去重复背景，不扩写已核实的字段。')
+    ret=r'\b(?:ret|rc|status)\s*=\s*(?:0|success)\b|成功执行|执行成功'
+    if re.search(r'\b(?:re-?arm|re-?issue|send|pulse|dispatch|preserv\w*|replay\w*|bypass|directly|invoke|issue)\b|补发|重放|直接|绕过',a):
+        decisive=re.split(r'[;。]\s*(?:if|若|如果)',n)[0]
+        decisive=re.split(r',?\s+(?:unlike |while )?(?:the )?(?:unmodified )?(?:elr )?control\b',decisive)[0]or decisive
+        if (not re.search(ret,decisive)or re.search(r'\b(?:failed|skipped|non-?zero|never sent|not sent)\b|未执行|未发出|(?:_cnt|count)\s*(?:=|stays|remains)\s*0\b',decisive)):
+            note(names[2],'intervention_not_proven','反证应显示在同一设备和同一时窗中干预本身已成功。只改变最终结果，不要拿干预失败或命令未发出来证伪。')
+        if not re.search(ret,y):note(names[1],'confirmation_not_proven','核实干预是否已实际执行，给出明确、可量化的成功读值。')
+    for k,v in zip(names[1:],(y,n)):
+        if not re.search(r'\b(?:post[- ]resume|after (?:elr )?resume|after (?:the )?(?:pulse|reset)|t0\s*\+)\b|恢复后|复位后|脉冲后',v):
+            note(k,'prediction_clock','请在预测内独立写出干预组的测量时点与参照事件。')
+        if not re.search(r'\b(?:port\s*\d+|link(?:_state)?)\b.{0,26}\b(?:up|down|recovers?)\b|链路.{0,10}(?:断开|恢复)',v):
+            note(k,'terminal_readout','必须给出目标的可见终态。中间标志和计数不代表最终恢复。')
