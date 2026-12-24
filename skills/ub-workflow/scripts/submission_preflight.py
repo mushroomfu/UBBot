@@ -165,6 +165,7 @@ class Review:
             reason = text(row.get("rationale"))
             self.require(20 <= len(reason) <= 800, key+".rationale", "Check the technical justification and size.")
             _review_revision_evidence(row, key, self.issue)
+            _location_context(self, row, key, reason)
             stale = row.get("invalidated_by_version_change", False)
             self.require(type(stale) is bool and (not stale or v=="reject"), key, "Check invalidation flag type and decision.")
             if stale is True:
@@ -331,6 +332,45 @@ def _review_revision_evidence(row, key, issue):
             issue(key+".rationale", "revision_span",
                   f"A {revision} line range overlaps the citation but extends past its boundary. Check the file, condition and result before retaining that claim.", "warning")
             break
+
+
+
+
+def _location_context(review, row, key, reason):
+    """Require a concrete primary source when a negative claim rests on a code branch."""
+    if row.get("verdict") != "insufficient":
+        return
+    match = re.fullmatch(r"revisions/v2/([^:\r\n]+):L?(\d{1,6})(?:-L?(\d{1,6}))?", text(row.get("evidence_location")))
+    if not match:
+        return
+    rel, a, b = match[1], int(match[2]), int(match[3] or match[2])
+    if a < 1 or b < a or b - a >= 25:
+        return
+    materials = array(row.get("checked_materials"))
+    code = [name for name in materials if isinstance(name, str) and
+            name.startswith("revisions/v2/") and name.endswith((".c", ".h", ".cc", ".cpp", ".py"))]
+    if code and rel.endswith((".json", ".csv", ".log", ".txt")) and re.search(
+            r"\b(?:[A-Z][A-Z0-9]+_[A-Z0-9_]+|[a-z]\w+_\w+\(\))\b", reason):
+        review.issue(key+".evidence_location", "primary_branch",
+                     "The explanation attributes behavior to a source branch but cites only a data file. Check the implementation and cite the decisive code, keeping the observed data as supporting material.", "warning")
+    if not rel.endswith((".c", ".cc", ".cpp", ".h")):
+        return
+    try:
+        file = review.file("fixture/revisions/v2/" + rel)
+        if not file.is_relative_to((review.root / "fixture/revisions/v2").resolve()):
+            return
+        lines = file.read_text(encoding="utf8").splitlines()
+    except (ValueError, OSError):
+        return
+    if b > len(lines):
+        return
+    span = "\n".join(lines[a-1:b])
+    later = "\n".join(lines[b:b+10])
+    if (re.search(r"\b(?:if|return|throw|goto)\b", span) is None and
+            re.search(r"\b(?:if|return|throw|goto)\b", later) and
+            re.search(r"\b(?:consumers?|callers?|returns?|error|pointer|failure|fails?)\b|调用方|返回|错误|失败", reason, re.I)):
+        review.issue(key+".evidence_location", "declaration_only",
+                     "Check whether the cited excerpt reaches the relevant branch and its returned value. Distinguish what the available implementation guarantees from the external evidence still missing.", "warning")
 
 
 def check_submission(workflow, raw, workspace):

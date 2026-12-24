@@ -190,3 +190,7 @@ leader 按以下顺序执行，每个步骤加载对应的 skill 文件获取详
 Read the task packet and workflow once. When the packet contains numbered source, start with that text. Retrieve only the missing declaration, caller or consumer in a focused group of reads. Check newly introduced enum members, macros, argument types and function declarations against the actual source. For a parsing loop, trace the first and second iteration and prove that the cursor advances on success and error. For state transitions, follow success, failure, teardown and re-entry separately. Preserve time and context for the real patch, the validation plan and the final receipt.
 
 If a file delivery tool is present, use its read-only companion for inspection. Submit a complete, atomic change with the substantive report in a single write. Record the actual configuration, the affected callers, reproducible test inputs and expected observations. Keep proposed tests separate from actual results. If the tool acknowledges a write, return the original identifier and stop.
+
+### Plan the write before expanding context
+
+Read only enough to identify the failing operation, the declaration, and the caller that observes its result. Sketch the change and validation criteria as soon as those are available. Use one focused group of follow-up reads to resolve concrete missing evidence. Budget for the final write and its confirmation before exploring additional callers. The delivery operation is final. Never send a test edit or an investigation note to it.

@@ -758,6 +758,7 @@ def check(draft: dict, workspace: Path) -> list[dict]:
     _review_intervention_evidence(draft.get("first_suggestion"),report)
     _check_final_conditions(draft.get("first_suggestion"),report)
     _experiment_consistency(draft.get("first_suggestion"), report)
+    _inspect_operation_chain(draft.get("first_suggestion"), report)
     _suggestion(draft.get("first_suggestion"), report)
     return issues
 
@@ -921,3 +922,50 @@ def _experiment_consistency(proposal, report):
         timescale = r"\b(?:immediately|before|after|during|until|within|post[- ]\w+|at\s+t\b)\b|\d+\s*(?:ms|s)\b|之后|之内|立即|毫秒|期间"
         if not all(re.search(timescale, s) for s in (yes, no)):
             note(2, "measurement_reference", "Bind both predictions to the same explicit measurement point or duration. Distinguish the time of injection from the sampling window.")
+
+
+def _inspect_operation_chain(proposal, report):
+    """Review the proposed phases independently of all private labels."""
+    if not isinstance(proposal, dict):
+        return
+    keys = ("target_check", "expected_if_true", "expected_if_false")
+    if not all(isinstance(proposal.get(k), str) and 0 < len(proposal[k]) <= 400 for k in keys):
+        return
+    task, yes, no = (proposal[k].strip() for k in keys)
+    if not re.search(r"\b(?:intervention|treatment|test arm|paired trial|control group)\b|干预组?|实验组|对照组", task, re.I):
+        return
+
+    def flag(i, code, description):
+        report("first_suggestion." + keys[i], code, description, "warning")
+
+    # Avoid splitting decimal times, PCI addresses and command parameters.
+    phase = re.split(r"[。；;]|\.(?=\s|$)", task)
+    verb = re.compile(r"^(?:(?:please|then|first|next|finally)\s+|先|然后|再|随后|接着)?"
+                      r"(?:\b(?:run|inject|apply|trigger|call|observe|compare|read|retrieve|record|execute|"
+                      r"repeat|write|measure|change|collect|query|install|load|send|enable|disable|capture|"
+                      r"replay|decode|add|reboot|trace|switch|test|set|correlate|check|verify|retry|use)\b"
+                      r"|执行|调用|发出|下发|读回|运行|注入|重复|切换|回放|重放|排查|对比|统计|对照|测量|读取|采集|检查|核对|修改|比较|记录|加载)", re.I)
+    if not any(verb.match(sentence.strip()) for sentence in phase):
+        flag(0, "operational_steps",
+             "Give each operation its own executable sentence. Start with the action and name its phase, target, inputs and measurement point. Avoid using the phase heading or a historical observation as the entire action.")
+    # Keep optional cleanup from obscuring which write the two predictions test.
+    cleanup = re.search(r"\b(?:restore|rollback|revert)\b|回滚|恢复原", task, re.I)
+    if cleanup and re.search(r"(?:ethtool|ip link set|\bdcb\b)", task, re.I):
+        if re.search(r"(?:ethtool\s+-[A-Z]\b|ip link set|\bdcb\s+\w+\s+set)", task[cleanup.end():]):
+            flag(0, "cleanup_command",
+                 "Separate the measured writes from the restoration command. Specify which change occurs between trials and verify both readbacks before cleanup.")
+    # Treat narrative mentions of command names and a changed command as different risks.
+    commands = re.compile(r"\bethtool\s+(-[A-Z])\s+([a-zA-Z0-9_.-]+)\s+([A-Za-z-]+)\s+(\d+)\b")
+    original = set(commands.findall(task[:cleanup.start()] if cleanup else task))
+    if len(original) == 1:
+        for i, prediction in ((1, yes), (2, no)):
+            writes = set(commands.findall(prediction))
+            if writes and writes != original:
+                flag(i, "measured_command_changed",
+                     "Confirm that the predicted write uses the same operation, device, setting and requested value. Distinguish readback and rollback.")
+    # In a causal trial the absence of a successful intervention is not
+    # interchangeable with an observed contrary end state after that intervention.
+    if (re.search(r"\b(?:not applied|never ran|could not execute|installation failed|did not run)\b|未生效|未执行|加载失败", no, re.I)
+            and not re.search(r"\b(?:invalid|inconclusive|discard)\b|实验无效|不作判断|无法判定", no, re.I)):
+        flag(2, "invalid_intervention",
+             "Check that the operation actually ran in both predictions. A failed setup is inconclusive. Refute with the opposing downstream observation under a verified intervention.")

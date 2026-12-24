@@ -28,3 +28,7 @@ When evaluating alternatives, bind the receipt to the selected ordered patch IDs
 ### Verify the final receipt
 
 Read the supplied changes and event sequence once, in the original revision order. Check intermediate dependencies and distinguish the latest tested revision, review status, required checks and explicit merge flag. Keep the supplied author and signoff unchanged. Report local actions separately from recorded platform events. On successful file delivery, return the exact receipt from the tool and stop without a second write.
+
+### Review a complete local submission
+
+Use the exact input filenames for the proposed order, even when output filenames are numbered differently. Read the entire input packet, including the public environment and all changes. Verify the original author and signoff, prefix, source and target branches, and the required configurations against that material. Keep every platform event in one ordered table with the original field names. Do not count a summary as a second event. Only submit when the entire local report is finished.

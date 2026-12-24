@@ -16,11 +16,80 @@ def require_report(report):
     require(len(visible)>=24 and len(set(visible))>=6,
             'A report must provide a substantive change description and actual validation scope. File creation is not approval.')
 
+
+
+def provisional_write(submission):
+    """A report claiming it is still a probe cannot finalize an atomic write."""
+    if not isinstance(submission, dict):
+        return False
+    report = submission.get("report")
+    if not isinstance(report, str):
+        return False
+    compact = " ".join(report.split())
+    pending = re.search(
+        r"\b(?:report|submission|delivery|details|content)\s+(?:is\s+)?(?:still\s+)?"
+        r"(?:pending|forthcoming|to follow|not final|in progress)\b"
+        r"|\b(?:probing|testing)\s+(?:the\s+)?(?:delivery tool|source text|old/new|argument format|schema matching)\b"
+        r"|\b(?:i|we)\s+(?:am|are|will|shall)\s+(?:still\s+)?"
+        r"(?:investigating|(?:refine|complete|replace|finish|revise)\s+(?:it|this|the report))\b"
+        r"|\b(?:temporary|placeholder|dummy|draft|probe)\s+(?:report|call|submission|delivery|write)\b"
+        r"|(?:本次为误操作|此调用为误操作|仅作试写|正式报告见下|暂未编写|稍后提交正式)",
+        compact, re.I)
+    if len(compact) < 440 and pending:
+        return True
+    if isinstance(submission.get("edits"), list):
+        for change in submission["edits"]:
+            if not isinstance(change, dict):
+                continue
+            old, new = change.get("old"), change.get("new")
+            if (isinstance(old, str) and isinstance(new, str) and old.count("\n") >= 3
+                    and re.fullmatch(r"(?:x|placeholder|dummy|todo|tbd|\.\.\.|占位)", new.strip(), re.I)):
+                return True
+    return False
+
+
+def missing_delivery_fields(job, report):
+    """Use only supplied public metadata. Provide field names, never corrected values."""
+    environment = Path(job) / "environment.json"
+    if not environment.exists():
+        raise ValueError("Public delivery environment is unavailable.")
+    require(environment.is_file() and not environment.is_symlink()
+            and environment.resolve().is_relative_to(Path(job).resolve()), "Invalid environment path")
+    spec = json.loads(environment.read_bytes()).get("delivery")
+    require(isinstance(spec, dict) and bool(spec), "Delivery contract not found.")
+    # Interpret Markdown quoting as presentation, retain original letter case
+    # for branch names and signoffs, and compare complete identifiers.
+    normalized = report.replace(chr(96), "").replace("**", "").replace("\\_", "_")
+    def present(value):
+        if not isinstance(value, str) or not value:
+            return False
+        pattern = re.escape(value)
+        if re.match(r"[\w./-]", value[0]):
+            pattern = r"(?<![a-zA-Z0-9_./-])" + pattern
+        if re.match(r"[\w/-]", value[-1]):
+            pattern += r"(?![a-zA-Z0-9_/-]|\.[a-zA-Z0-9_])"
+        return bool(re.search(pattern, normalized))
+    missing = []
+    for name in ("original_author_signoff", "required_subsystem_prefix",
+                 "source_fork_branch", "target_upstream_branch"):
+        if not present(spec.get(name)):
+            missing.append(name)
+    configs = spec.get("required_build_configs")
+    if not isinstance(configs, list) or not configs or not all(map(present, configs)):
+        missing.append("required_build_configs")
+    events = spec.get("platform_events")
+    if not isinstance(events, list) or not events or not all(
+            isinstance(row, dict) and present(row.get("commit")) for row in events):
+        missing.append("platform_events.commit")
+    return missing
+
+
 def write(job,w,obj,folder,script=None):
  advice=[]
  require(isinstance(obj,dict),'expected a JSON object')
  report=obj.get('report')
  require_report(report)
+ require(not provisional_write(obj), 'This is an atomic final delivery. Inspect sources separately and provide the complete change and validation report.')
  project=job/'project'
  if not project.exists():project=job.parent/'workspace/project'
  patches=[]
@@ -30,6 +99,8 @@ def write(job,w,obj,folder,script=None):
   require(isinstance(order,list)and order and all(isinstance(x,str)for x in order),'order must be a list of patch names')
   order=[s.removeprefix('changes/') for s in order]
   require(len(files)==len(order) and set(files)==set(order),'use each available patch once')
+  missing=missing_delivery_fields(job,report)
+  require(not missing,'Check the required values against environment.json before submitting: '+', '.join(missing))
   patches=[files[k].read_bytes()for k in order]
  elif w=='W01':
   edits=obj.get('edits')

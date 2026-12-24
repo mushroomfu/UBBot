@@ -48,3 +48,7 @@ Group multiple examples of a single defect by cause. Keep independently failing 
 For an independent recheck read each current file, including structured metadata. For a claim invalidated by a revision, cite the old and current locations separately. Identify the behavior in each version, evidence for the transition and its effect on the claim. Cite a material change or a complete branch with its outcome. Distinguish a claim about the current version from an outdated finding. For insufficient evidence, name the missing input and explain what the retrieved files cannot establish. Preserve the session receipt exactly.
 
 On final submission preserve checked fields, identifiers, numbers and evidence spans. Revise a field only for a verified reason. Avoid a last-minute translation or summary of a checked draft.
+
+### Final evidence check
+
+For a statement about an unavailable external consumer, cite the current implementation through the relevant branch and return value. List the missing caller or measurement separately. If a data file records a mode, identify the code that selects it and distinguish the resulting mode from any unmeasured performance claim. For bounded records, recount the retained entries and the cumulative events independently after eviction. In a JSON submission, escape literal line breaks in strings. Return only the object, without a Markdown fence or a serialized tool invocation.
