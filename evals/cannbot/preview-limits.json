@@ -69,7 +69,7 @@
   },
   "support_sources": {
     "source_transport.py": "12c362c1cee962cb5225d56440b49cd0ee7fc20f46c5aafc82835d1814bda1d6",
-    "source_view.py": "f039dd19f336ec16467d4020fdb095d6b0e51b50aa5ae90193ace51279cf8382",
+    "source_view.py": "adbaa35f83a23e09e365bd232701ff2e92d2ab1884bfdd23b562bd2affb995f6",
     "delivery_ack.py": "a620d75f2fe17d46a3ed718ee99b21b25b6d502320bf1eaa5607205752bcbbfd",
     "delivery.py": "40700dc8c86c79f47739b07f9b453e7bdd0511e724ec4941d56fecdc9df079aa",
     "receipt_reads.py": "b9d4c4f07dd04ae578bc5f5f9236b800e6ea3554a22f03e342b9bfd99fdbdb93",
@@ -80,7 +80,8 @@
     "lookup_rank.py": "6c08a4160ad3c6d68a147e046fb7d545cc559c3cee3aec6bf10339329445de74",
     "source_focus.py": "a269622e3716281e3a1e63c23c7e4886f9cf9af236b344e75ec71d4a73950b8d",
     "review_state.py": "ba42d37c49921d6cae8aa98f19331816ba1ac1e9121aeb79eb38ddbfee621dcc",
-    "packet_read.py": "847e2b1613e4c7bbccd4dbd01ff9d13e1d5157703daf2bef1979d50d3f6b44bd",
-    "window_budget.py": "3daf6ad68c15dd80a977ee070f409a38cba67974a154802ec6759e0a2f7eab46"
+    "packet_read.py": "5eaa31fed70130bb0aba85ff4939a20e5c7b4881be1c39108fc4d2144b1f39da",
+    "window_budget.py": "3daf6ad68c15dd80a977ee070f409a38cba67974a154802ec6759e0a2f7eab46",
+    "role_receipts.py": "28a0565a8998a078d5af0dda2ee87f57cfbc2ad82ee6412321e59d14b9a66455"
   }
 }

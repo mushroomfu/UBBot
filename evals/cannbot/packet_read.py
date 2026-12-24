@@ -5,7 +5,7 @@ from receipt_reads import read_pairs
 
 def signature(data):return hashlib.sha256(data).hexdigest()
 
-def view_matches(client,text,job,body):
+def view_matches(client,text,job,body,relative_path='packet.txt'):
     if client=='codex':
         return (type(body)is list and len(body)==2 and all(type(z)is dict and z.get('type')=='input_text'for z in body)
             and re.fullmatch(r'Wall time: [0-9]+(?:\.[0-9]+)? seconds\nOutput:',str(body[0].get('text',''))) is not None and body[1].get('text')==text)
@@ -15,7 +15,7 @@ def view_matches(client,text,job,body):
     if type(body)is not str:return False
     if client in ('opencode','dsh'):
         m=re.fullmatch(r'<path>([^\n]+)</path>\n<type>file</type>\n<content>\n?(.*?)\n\n\(End of file - total (\d{1,7}) lines\)\n</content>',body,re.S)
-        if not m or int(m[3])!=n or m[1].replace('\\','/')!=job+'/packet.txt':return False
+        if not m or int(m[3])!=n or m[1].replace('\\','/')!=job+'/'+relative_path:return False
         return m[2]=='\n'.join(f'{i}: {line}'for i,line in enumerate(lines,1))
     if client in ('claude','zcode'):
         return body=='\n'.join(f'{i}\t{line}'for i,line in enumerate(text.split('\n'),1))

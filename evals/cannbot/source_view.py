@@ -10,6 +10,26 @@ SPEC=dict(type="object",properties=dict(
     names=dict(type="boolean",description="Search file paths instead of contents.")))
 HELP="Search public project sources or read a precise line window. query searches exact text ignoring case. path without query reads lines. start is 1-based. Returns explicit continuation positions; repeat only as needed."
 def digest(data):return hashlib.sha256(data).hexdigest()
+def cover_literals(hits, matches):
+    """Surface one existing line for each available literal before repeated matches.
+
+    Keep the first ranked hit, use only source text for coverage, and apply
+    exactly the same permutation to every page of the same query.
+    """
+    if len(hits) < 2:
+        return hits
+    covered = set()
+    first, rest = [], []
+    for hit in hits:
+        literals = matches[hit]
+        if not covered.issuperset(literals):
+            first.append(hit)
+            covered.update(literals)
+        else:
+            rest.append(hit)
+    return first + rest
+
+
 def locate(job, params):
     cache=job.parent/"workspace"
     if not isinstance(params,dict):raise ValueError("parameters must be an object")
@@ -60,14 +80,17 @@ def locate(job, params):
     if not words:raise ValueError('provide a literal query')
     hits=[]
     scores={}
+    coverage={}
     for k in keys:
         for i,line in enumerate(content(k),1):
             matched=[w for w in words if w in line.casefold()]
             if matched:
                 entry=f'{k[8:]}:{i} {line}'
                 hits.append(entry)
+                coverage[entry]=matched
                 scores[entry]=(len(matched),sum(len(w)for w in matched),sum(w in k.casefold()for w in words))
     hits.sort(key=lambda s:scores[s],reverse=True)
+    if len(set(words))>1:hits=cover_literals(hits,coverage)
     return dict(page(hits),scope="one file" if rel in index else "cached UB directories and root Makefile; use names=true for the complete file index")
 def run_lookup(job,folder,params):
     key=uuid.uuid4().hex[:12]
