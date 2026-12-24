@@ -77,6 +77,10 @@
     "deadlines.py": "871511cbebebab43322669a5bdf073b5666bc0f871397d17afc0df5af2f4ee4f",
     "context_tools.py": "6959197e5f77c8ccab1a0e57b0434d112d9c17ee4312bd957a4cc43f94fc6dff",
     "trim_after_check.py": "75aea4b8528915f53081493b0ef5ab2579aa02a2fc640df06c109b28f4ea60de",
-    "lookup_rank.py": "6c08a4160ad3c6d68a147e046fb7d545cc559c3cee3aec6bf10339329445de74"
+    "lookup_rank.py": "6c08a4160ad3c6d68a147e046fb7d545cc559c3cee3aec6bf10339329445de74",
+    "source_focus.py": "a269622e3716281e3a1e63c23c7e4886f9cf9af236b344e75ec71d4a73950b8d",
+    "review_state.py": "ba42d37c49921d6cae8aa98f19331816ba1ac1e9121aeb79eb38ddbfee621dcc",
+    "packet_read.py": "847e2b1613e4c7bbccd4dbd01ff9d13e1d5157703daf2bef1979d50d3f6b44bd",
+    "window_budget.py": "3daf6ad68c15dd80a977ee070f409a38cba67974a154802ec6759e0a2f7eab46"
   }
 }
