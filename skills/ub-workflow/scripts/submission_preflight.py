@@ -294,6 +294,26 @@ def _review_revision_evidence(row, key, issue):
         if not all(any(len(part) >= 8 for part in fragments[n]) for n in (1, 2)):
             issue(key+".rationale", "transition_evidence",
                   "Describe v1 behavior and the corresponding v2 change separately. Bind each to its own location, input and observable result.", "warning")
+        # A citation in one revision cannot establish the behavior of both.
+        for n, group in fragments.items():
+            if not group:
+                continue
+            token = re.compile(r"(?<![A-Za-z0-9_])(?:[A-Za-z]\w*_\w+|[A-Za-z]\w*\(\)|"
+                               r"0x[0-9a-f]+|\d+|[A-Za-z][\w.-]*\.(?:c|h|py|json|txt|log))"
+                               r"(?![A-Za-z0-9_])|[=!<>]=|[<>]|‘[^’]+’|\x60[^\x60]+\x60", re.I)
+            # Bare function names and named constants can be decisive even
+            # without parentheses. A descriptive reference to the operation
+            # removed in the new revision can also refer back to its old name.
+            fact = re.compile(r"\b(?:NULL|[A-Z][A-Z0-9]{2,}|u(?:8|16|32|64)|"
+                              r"mem(?:cpy|move|set|cmp)|str(?:cpy|ncpy|lcpy|scpy|cmp)|"
+                              r"(?:k|kz|v)?(?:alloc|free))\b")
+            reference = re.compile(r"\b(?:remove[sd]?|eliminate[sd]?|drop(?:s|ped)?)\s+"
+                                   r"(?:the|that|this)\s+[\w-]+\s+(?:operation|call|branch|check)\b", re.I)
+            if (not any(token.search(part) or fact.search(part) for part in group) and
+                    not (any(reference.search(part) for part in group) and
+                         any(token.search(part) for part in fragments[3-n]))):
+                issue(key+".rationale", "revision_fact",
+                      f"Check the v{n} explanation against its own source. Name a decisive condition, concrete value, artifact or operation and the observed effect.", "warning")
         if fragments[1] and fragments[2] and fragments[1] == fragments[2]:
             issue(key+".rationale", "unchanged_explanation",
                   "Both revision descriptions are identical. Verify the exact change that would invalidate the older assertion.", "warning")

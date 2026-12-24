@@ -19,6 +19,48 @@ def _names(text):
     return set(re.findall(r"\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b", text))
 
 
+def _case_results(text):
+    # Only straight-line groups with a single symbolic return. Ignore groups
+    # with a computation, conditional, macro invocation or nested block.
+    label = r"case\s+([A-Z][A-Z0-9_]+)\s*:"
+    pattern = re.compile(r"\b((?:case\s+[A-Z][A-Z0-9_]+\s*:\s*)+)return\s+([A-Z][A-Z0-9_]+)\s*;")
+    for group in pattern.finditer(text):
+        for item in re.findall(label, group[1]):
+            yield item, group[2]
+
+
+def _new_family_aliases(before, after):
+    """Flag a new alias only if at least two old families establish a mapping."""
+    original = Counter(_case_results(before))
+    new = Counter(_case_results(after)) - original
+    if not new:
+        return
+    # A symbolic result suffix of two or more components must occur between
+    # a stable identifier prefix and a stable member suffix on both old rows.
+    prefixes = {}
+    for symbol, result in original:
+        bits = result.split("_")
+        for i in range(1, len(bits) - 1):
+            tag = "_".join(bits[i:])
+            base, sep, member = symbol.partition("_" + tag + "_")
+            if sep and base and member:
+                key = (base, member, "_".join(bits[:i]))
+                prefixes.setdefault(key, {})[result] = tag
+    seen = set()
+    for symbol, result in new:
+        for (base, member, destination), mapping in prefixes.items():
+            if len(mapping) < 2 or result not in mapping:
+                continue
+            if not (symbol.startswith(base + "_") and symbol.endswith("_" + member)):
+                continue
+            tag = symbol[len(base) + 1: -len(member) - 1]
+            pair = (base, tag, result)
+            if not tag or tag == mapping[result] or pair in seen:
+                continue
+            seen.add(pair)
+            yield symbol, result
+
+
 def inspect_changes(before, after, public_sources):
     """Accept dictionaries of full source strings and an iterable of public text."""
     if not isinstance(before, dict) or not isinstance(after, dict) or set(before) != set(after):
@@ -34,6 +76,9 @@ def inspect_changes(before, after, public_sources):
         if not name.endswith((".c", ".h", ".cc", ".hpp")) or old == new:
             continue
         src, dst = _code(old), _code(new)
+        for symbol, result in _new_family_aliases(src, dst):
+            issues.append(dict(path=name, level="warning", code="family_alias",
+                               message=f"Verify that {symbol} should share {result} with another family. Check the result declarations and compare the new family, existing families and the default case."))
         names = _names(dst) - _names(src)
         new_names.update(names)
         changed[name] = names

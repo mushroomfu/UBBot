@@ -948,6 +948,29 @@ def _inspect_operation_chain(proposal, report):
     if not any(verb.match(sentence.strip()) for sentence in phase):
         flag(0, "operational_steps",
              "Give each operation its own executable sentence. Start with the action and name its phase, target, inputs and measurement point. Avoid using the phase heading or a historical observation as the entire action.")
+    else:
+        # A readable measurement is insufficient when the intervention itself
+        # is just a label or a historical note. Check both phases independently.
+        labeled = re.compile(r"^\s*(?:control(?: arm| group| phase)?|intervention(?: arm| phase)?|"
+                             r"treatment|test arm|baseline|phase [ab12]|trial [ab12]|"
+                             r"对照(?:组|阶段)?|基线(?:组|阶段)?|干预(?:组|阶段)?|实验(?:组|阶段)?|处理组)"
+                             r"\s*[:：]\s*(.+)", re.I)
+        for clause in phase:
+            step = labeled.match(clause)
+            if step and verb.match(step.group(1)):
+                flag(0, "phase_operation",
+                     "Put the action, phase, device and sampled value in the same executable sentence in both arms. Distinguish a proposed intervention from the recorded baseline.")
+                break
+    # Confirm each prediction has an independently interpretable observation.
+    readout = re.compile(r"\b(?:readback|reads?|observ\w+|remains?|becomes?|changes?|"
+                         r"stays?|shows?|returns?|increases?|decreases?|equals?)\b|"
+                         r"读回|观察|测得|增加|减少|升至|降至|恢复|仍|变为|保持|[<>=≤≥≠]", re.I)
+    shortcut = re.compile(r"^(?:same as (?:above|control)|otherwise|opposite|vice versa|"
+                          r"反之|相反|不支持|同上|与上相反|与前述相反)[.。]?$", re.I)
+    for i, prediction in ((1, yes), (2, no)):
+        if shortcut.fullmatch(prediction) and not readout.search(prediction):
+            flag(i, "implicit_observation",
+                 "State the downstream readout and sampling point explicitly under a successful operation. A cross-reference alone cannot distinguish the outcomes.")
     # Keep optional cleanup from obscuring which write the two predictions test.
     cleanup = re.search(r"\b(?:restore|rollback|revert)\b|回滚|恢复原", task, re.I)
     if cleanup and re.search(r"(?:ethtool|ip link set|\bdcb\b)", task, re.I):

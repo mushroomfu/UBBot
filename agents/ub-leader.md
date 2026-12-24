@@ -194,3 +194,5 @@ If a file delivery tool is present, use its read-only companion for inspection. 
 ### Plan the write before expanding context
 
 Read only enough to identify the failing operation, the declaration, and the caller that observes its result. Sketch the change and validation criteria as soon as those are available. Use one focused group of follow-up reads to resolve concrete missing evidence. Budget for the final write and its confirmation before exploring additional callers. The delivery operation is final. Never send a test edit or an investigation note to it.
+
+For an added case in a switch, compare its return value against the declarations and at least two existing groups. Justify any intentional alias. Check all members of the new group, an unaffected group and the default path before submission.

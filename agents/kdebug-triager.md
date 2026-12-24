@@ -43,3 +43,5 @@ Label the control and intervention observations separately in the confirmation. 
 ### Make the primary check reproducible
 
 Write each step as a separate imperative sentence. Name the treatment, device and quantity in the action itself. Give the same measured command in both phases and describe cleanup separately. Keep the operation at the same sampling point in both predictions. Select a supporting fact from the cited lines that shows the branch, operation or readout that discriminates the hypotheses. After the observation tools return, read the actual digest file. If it is unavailable, retrieve it after the observations have been recorded. Never supply a guessed digest.
+
+Keep each proposed action executable in isolation. Start the sentence with the operation and include the phase, the unchanged stimulus, the target and the observation point. State the single change and verify that it took effect. Predict one explicit incompatible downstream outcome at the same sampling point after success. Keep historical logs and cleanup outside those steps.

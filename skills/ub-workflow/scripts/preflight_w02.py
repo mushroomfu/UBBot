@@ -899,8 +899,45 @@ def _review_scenarios(workspace, findings, warn):
                      f"Compare the mechanism with findings[{seen[key]}]. If one change causes both symptoms, combine the examples. Keep independent defects separate.")
             else:
                 seen[key] = i
+        # Check a potential input/output naming collision without interpreting
+        # a quoted, unit-bearing display value as an assignment to a register.
+        public_fields = {k for sample in samples if isinstance(sample, dict)
+                         for k in sample if k != "case" and re.fullmatch(r"[A-Za-z_]\w{0,63}", k)}
+        for name in sorted(public_fields):
+            variable = re.escape(name)
+            if not re.search(r"(?<![A-Za-z0-9_])" + variable + r"\s*=\s*(?:0x[0-9a-f]+|\d+)\b", trigger, re.I):
+                continue
+            rendered = (r"""["'“‘\x60]\s*""" + variable + r"\s*[:：]\s*\d+\s*(?:[kmgt]?(?:bps|hz)|[kmgt]i?b)\b")
+            if re.search(rendered, effect, re.I):
+                warn(path+".impact", "register_display_scope",
+                     "Separate the raw mask assignment from the consumer display. Identify the original and revised outputs, with units, in distinct clauses. Preserve literal output and order, including repeated values.")
+                break
+        if not category and public_fields:
+            key = (finding["patch_id"], finding["file"], None)
+            if key in seen and any(re.search(r"(?<![A-Za-z0-9_])"+re.escape(k)+r"(?![A-Za-z0-9_])", trigger, re.I)
+                                   and re.search(r"(?<![A-Za-z0-9_])"+re.escape(k)+r"(?![A-Za-z0-9_])",
+                                                 findings[seen[key]]["trigger_condition"], re.I)
+                                   for k in public_fields):
+                warn(path, "shared_register_examples",
+                     f"Check whether findings[{seen[key]}] and this one concern the same changed operation or only share a register. Merge repeated examples of one mechanism. Retain independent defects with distinct supporting locations.")
+            else:
+                seen[key] = i
         examples = [q for q in samples if isinstance(q, dict) and isinstance(q.get("case"), str)
                     and q["case"] and re.search(r"\b"+re.escape(q["case"])+r"\b", trigger, re.I)]
+        if len(examples) > 1:
+            warn(path+".trigger_condition", "combined_input_examples",
+                 "Use one concrete register sample for the trigger. Report a contrasting sample separately with its own source mask and observed result.")
+        # A named bit may describe an unset control. Only inspect explicit
+        # affirmative statements about a single sample's original register.
+        if len(examples) == 1:
+            for key, source_value in examples[0].items():
+                if key == "case" or not isinstance(source_value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", source_value):
+                    continue
+                flag = re.compile(r"(?<![A-Za-z0-9_])"+re.escape(key)+r"\s*(?:\(\s*"+re.escape(source_value)+r"\s*\))?"
+                                  r"\s*(?:has\s+|的\s*)?bit\s*([0-9]{1,2})(?!\d)\s*(?:(?:is\s+)?set\b|置位|为\s*1(?!\d))", re.I)
+                if any(not (int(source_value, 16) & (1 << int(m[1]))) for m in flag.finditer(trigger)):
+                    warn(path+".trigger_condition", "register_bit_state",
+                         "Recompute the selected bit from the original input mask. Separate the configured value, any narrowed local value and the consumer's result.")
         if len(examples) == 1:
             for key, source_value in examples[0].items():
                 if key == "case" or not isinstance(source_value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", source_value):

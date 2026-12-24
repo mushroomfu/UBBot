@@ -52,3 +52,5 @@ On final submission preserve checked fields, identifiers, numbers and evidence s
 ### Final evidence check
 
 For a statement about an unavailable external consumer, cite the current implementation through the relevant branch and return value. List the missing caller or measurement separately. If a data file records a mode, identify the code that selects it and distinguish the resulting mode from any unmeasured performance claim. For bounded records, recount the retained entries and the cumulative events independently after eviction. In a JSON submission, escape literal line breaks in strings. Return only the object, without a Markdown fence or a serialized tool invocation.
+
+Use one reproducible input per finding. State its configuration and the precise units of the source expression, converted value and consumer. For a bitmap, follow each set bit from the original width through any conversion to the final output. Attribute separate findings to separate changed mechanisms. For a revision comparison, independently identify the deciding statement and observable result in each version.
