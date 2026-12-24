@@ -84,6 +84,48 @@ def missing_delivery_fields(job, report):
     return missing
 
 
+def late_declarations(patches):
+    """Find concrete C uses that precede a paired type and constant definition.
+
+    Limit this diagnostic to declarations introduced together in headers.
+    A forward declaration or a pointer alone does not require a complete type.
+    """
+    types = re.compile(r"^\s*struct\s+([a-zA-Z_]\w*)\s*\{", re.M)
+    enums = re.compile(r"^\s*([A-Z][A-Z0-9_]+)\s*=\s*(?:0x[0-9a-fA-F]+|\d+)[uUlL]*\s*,", re.M)
+    additions, existing = [], set()
+    for raw in patches:
+        header, code, old = [], [], []
+        path = ""
+        for line in raw.decode("utf-8", errors="replace").splitlines():
+            if line.startswith("+++ b/"):
+                path = line[6:].split("\t", 1)[0]
+                continue
+            if not path.endswith((".h", ".c")):
+                continue
+            if line.startswith("+"):
+                (header if path.endswith(".h") else code).append(line[1:])
+            elif line.startswith((" ", "-")):
+                old.append(line[1:])
+        previous = "\n".join(old)
+        existing.update(types.findall(previous))
+        existing.update(enums.findall(previous))
+        additions.append(("\n".join(header), "\n".join(code)))
+    declared = set(existing)
+    for position, (header, body) in enumerate(additions, 1):
+        declared.update(types.findall(header))
+        declared.update(enums.findall(header))
+        if not body or re.search(r"^\s*#\s*(?:if|else|elif)", body, re.M):
+            continue
+        body = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', " ", body, flags=re.S)
+        uses = set(re.findall(r"^\s*struct\s+([A-Za-z_]\w*)\s+[A-Za-z_]\w*\s*(?:[;=]|\[)", body, re.M))
+        names = set(re.findall(r"\b[A-Z][A-Z0-9_]+\b", body))
+        for index, (later, _) in enumerate(additions[position:], position+1):
+            candidates = (uses & set(types.findall(later))) - declared
+            constants = (names & set(enums.findall(later))) - declared
+            if candidates and constants:
+                yield position, index, sorted(candidates)[0], sorted(constants)[0]
+
+
 def write(job,w,obj,folder,script=None):
  advice=[]
  require(isinstance(obj,dict),'expected a JSON object')
@@ -102,6 +144,8 @@ def write(job,w,obj,folder,script=None):
   missing=missing_delivery_fields(job,report)
   require(not missing,'Check the required values against environment.json before submitting: '+', '.join(missing))
   patches=[files[k].read_bytes()for k in order]
+  for use,definition,typename,symbol in late_declarations(patches):
+   require(False, f'Check intermediate build dependencies. Step {use} uses struct {typename} by value and {symbol}, both declared in the headers added by step {definition}. Verify the proposed order before writing.')
  elif w=='W01':
   edits=obj.get('edits')
   require(isinstance(edits,list) and edits,'edits must be a nonempty list')

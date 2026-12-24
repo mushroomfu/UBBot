@@ -32,3 +32,5 @@ Read the supplied changes and event sequence once, in the original revision orde
 ### Review a complete local submission
 
 Use the exact input filenames for the proposed order, even when output filenames are numbered differently. Read the entire input packet, including the public environment and all changes. Verify the original author and signoff, prefix, source and target branches, and the required configurations against that material. Keep every platform event in one ordered table with the original field names. Do not count a summary as a second event. Only submit when the entire local report is finished.
+
+Before writing, follow each new by-value C declaration and command identifier back to the header that defines it. Verify that both are visible when the consuming patch first lands. Track removals separately, since a caller may depend on the old declaration until its own update. Validate every intermediate configuration and preserve the requested author and event order.
