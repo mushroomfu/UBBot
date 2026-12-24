@@ -886,7 +886,7 @@ def _review_scenarios(workspace, findings, warn):
             if re.search(r"(?<!\w)len\s*<", trigger) and not re.search(
                     r"(?:\bhdr_len\s*<=\s*len\b|\blen\s*>=\s*hdr_len\b|\blen\s*=\s*\d+\b)", trigger):
                 warn(path+".trigger_condition", "input_interval",
-                     "Verify both bounds in the producing function. Specify a concrete valid length or the full allowed interval with units and symbol definitions.")
+                     "Check the producer and forwarding guard together. Use one bounded integer comparison with the source variable names and correct inclusive and exclusive limits. State units separately. Keep type definitions and any sizeof expression in the rationale, and avoid introducing new aliases.")
         if not isinstance(samples, list) or not isinstance(values.get("protocol_bit_layout"), dict):
             continue
         # Only group reports with a common patch, file and category. A second

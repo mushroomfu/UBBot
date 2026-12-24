@@ -763,15 +763,71 @@ def check(draft: dict, workspace: Path) -> list[dict]:
     return issues
 
 
+_CLOCK_VALUE = re.compile(
+    r"(?<![\d.])(?P<start>\d{1,9}(?:\.\d{1,8})?)"
+    r"(?:\s*[-–—至~]\s*(?P<stop>\d{1,9}(?:\.\d{1,8})?))?"
+    r"\s*(?P<unit>ms|s|us|μs|µs|毫秒|秒|微秒)(?![a-zA-Z0-9_])", re.I)
+_CLOCK_FACTOR = {"s": 1000000, "秒": 1000000, "ms": 1000, "毫秒": 1000,
+                 "us": 1, "μs": 1, "µs": 1, "微秒": 1}
+
+
+def _observation_offsets(text):
+    """Separate sample points and windows from elapsed-time outcomes."""
+    from decimal import Decimal
+    result = set()
+    for m in _CLOCK_VALUE.finditer(text):
+        before = text[max(0, m.start() - 50):m.start()].rstrip().lower()
+        after = text[m.end():m.end() + 45].lstrip().lower()
+        if re.search(r"(?<![a-z0-9_])t\d*\s*\+$", before):
+            kind = "offset"
+        elif re.search(r"(?<![a-z0-9_])t\s*=$", before):
+            kind = "absolute"
+        elif (re.match(r"(?:after\b|post[- ]|之后|后采样|后读)", after) or
+              re.search(r"(?:后|之后|起|结束后)\s*\+?$", before)):
+            kind = "offset"
+        elif (re.match(r"(?:sampling window|observation window|采样窗|观察窗|观测窗)", after) or
+              re.search(r"(?:sampling window|observation window|采样窗(?:口)?|观察窗(?:口)?|观测窗(?:口)?)\s*[:=为]?$", before)):
+            kind = "window"
+        elif (re.search(r"\b(?:read|measure|sample|observe|record)(?:\s+[\w.-]+){0,4}\s+at$", before)
+              or re.match(r"(?:时)?(?:采样|测量|读取|读回)", after)):
+            kind = "sample"
+        else:
+            continue
+        scale = _CLOCK_FACTOR[m["unit"].lower()]
+        result.add((kind, Decimal(m["start"])*scale, Decimal(m["stop"] or m["start"])*scale))
+    return result
+
+
+def _clock_conflict(groups):
+    # Different reference frames cannot be equated by matching numbers alone.
+    for kind in ("offset", "absolute", "window", "sample"):
+        values = [{(lo, hi) for frame, lo, hi in group if frame == kind} for group in groups]
+        distinct = {next(iter(x)) for x in values if len(x) == 1}
+        if len(distinct) > 1 or any(lo > hi for x in values for lo, hi in x):
+            return True
+    return False
+
+
 def _review_paired_windows(proposal, report):
     """Warn about evidence consistency, never infer a cause from a proposed outcome."""
     if not isinstance(proposal,dict):return
     action,yes,no=[str(proposal.get(k,'')).lower()for k in ('target_check','expected_if_true','expected_if_false')]
     if not re.search(r"\b(?:paired|baseline|control|trial|intervention)\b|对照|试验",action):
         return
-    windows=[set(re.findall(r"\b(\d+)\s*ms\b",part))for part in (action,yes,no)]
-    if any(windows) and (not all(windows) or len(set.union(*windows))>1):
-        report('first_suggestion','timing_consistency','Use the same explicit observation window for the procedure and both predictions. Check units.', 'warning')
+    points = [_observation_offsets(part) for part in (action, yes, no)]
+    if _clock_conflict(points):
+        report("first_suggestion", "timing_consistency",
+               "Check the sample offsets and reference events in all three fields. Distinguish the time of intervention, the time of sampling and the duration being measured.", "warning")
+    elif any(points) and not set.intersection(*points):
+        report("first_suggestion", "sample_reference",
+               "Verify that both predictions use the sampling point defined in the procedure. Keep the outcome durations independent of the observation window.", "warning")
+    elif not any(points) and any(_CLOCK_VALUE.search(part) for part in (yes, no)):
+        # Elapsed times can differ across the two outcomes, even by orders of
+        # magnitude. Ask for the same reference events, not equal outcome values.
+        if not all(re.search(r"\b(?:entry|start|returns?|completion|exit|elapsed|latency|duration)\b|入口|起点|返回|完成|结束|耗时|时延",
+                             part, re.I) for part in (action, yes, no)):
+            report("first_suggestion", "duration_scope",
+                   "Check the start and end events for each measured duration. Label the baseline separately. Preserve distinct durations for contrasting outcomes.", "warning")
     if not re.search(r"\b(?:control|baseline)\b|对照|基线",yes):
         report('first_suggestion.expected_if_true','control_readout','Bind the confirming result to the condition under test and also give the control measurement.', 'warning')
     def counters(text):return set(re.findall(r"\b\w+_(?:cnt|count)\b",text))
@@ -879,14 +935,8 @@ def _experiment_consistency(proposal, report):
     planned = devices(target)
     if len(planned) == 1 and any(devices(s) - planned for s in (yes, no)):
         note(0, "trial_device_changed", "A prediction names a different device. Verify the target in both arms and predictions.")
-    def times(s):
-        return {(int(a), unit) for a, unit in re.findall(
-            r"(?<![\d.])(\d{1,6})\s*(ms|s)\s+(?:after|post[- ])", s)}
-    ytimes, ntimes = times(yes), times(no)
-    if len(ytimes) == len(ntimes) == 1:
-        millis = lambda pair: pair[0]*(1000 if pair[1] == "s" else 1)
-        if millis(next(iter(ytimes))) != millis(next(iter(ntimes))):
-            note(2, "trial_clock_changed", "Use one sampling window with the same reference event in both predictions. Check units and offsets.")
+    if _clock_conflict([_observation_offsets(yes), _observation_offsets(no)]):
+        note(2, "trial_clock_changed", "Use one sampling window with the same reference event in both predictions. Check units and offsets.")
     def readouts(s):
         return set(re.findall(r"\b([a-z][a-z0-9_]{1,55})\s*=(?!=)\s*[-+\w]", s))
     ys, ns = readouts(yes), readouts(no)

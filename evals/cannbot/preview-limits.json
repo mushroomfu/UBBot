@@ -63,8 +63,8 @@
     "agents/kdebug-triager.md": "eb118b36131dd77294efa0e296b937fe541fd0191df280d816eae49a90e44383",
     "agents/ub-leader.md": "3bc1d60e46ebebd8e79abc039166d3999ab89f538a6b13c290355b74e78118bb",
     "skills/ub-workflow/scripts/native_edit_review.py": "84d17760f3f53313c09de9ef7dadb440af5aad604ef546103e66c135ada9c685",
-    "skills/ub-workflow/scripts/preflight_w02.py": "2a905272fdf06d6a1ec5c4401383ff85f4a77efb44a54ab46edc8f15e934ea41",
-    "skills/ub-workflow/scripts/preflight_w04.py": "cb93a9ce8eecb5572e7620a3a5fc2dbbab45ab3f9ef1aff69c8b4f621d4c7bd0",
+    "skills/ub-workflow/scripts/preflight_w02.py": "d262e25361e9afd674748624bb2b4180b8dbe2ca46c7fcc49f11bf376890ae94",
+    "skills/ub-workflow/scripts/preflight_w04.py": "a591fa845557ae415fa4c9bd5169e89d8df51d33f4f7fe1834f0ac39f5ff04fa",
     "skills/ub-workflow/scripts/submission_preflight.py": "d9e4ae3d4ec2302a3a8f0076ebbed2123eda8820e1bb1d33a4c9b73dd71b7678"
   },
   "support_sources": {
