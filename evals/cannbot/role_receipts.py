@@ -6,7 +6,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from receipt_reads import read_pairs
+from receipt_reads import origin_for, read_pairs, valid_receiver
 from packet_read import view_matches
 
 NAMES = ("manifest.yaml", "agent.md")
@@ -94,11 +94,10 @@ class RoleFiles:
                     hashes={name: _digest(raw) for name, raw in self.parts.items()})
 
     def _accepted(self, w):
-        return (w.get("session") == self.session and w.get("status") == 200
-                and not w.get("error") and w.get("controller_request")
-                and w.get("message_ids") and w.get("start") and w.get("end")
-                and w["end"] >= w["start"]
-                and re.fullmatch("[0-9a-f]{64}", w.get("raw_gateway_response_sha256") or ""))
+        digest = w.get("raw_gateway_response_sha256")
+        return (valid_receiver(w, self.session) and w.get("status") == 200
+                and w.get("controller_request") and w.get("message_ids") and w.get("end")
+                and isinstance(digest, str) and re.fullmatch("[0-9a-f]{64}", digest))
 
     def verify(self, history, pending=None):
         """Pending evidence can guide the next read but never certify it."""
@@ -108,21 +107,19 @@ class RoleFiles:
         if pending is not None:
             wires.append(pending)
         for wire in wires:
-            if wire.get("session") != self.session:
+            if not isinstance(wire, dict) or wire.get("session") != self.session:
                 continue
             if wire is not pending and not self._accepted(wire):
+                # Even a failed request can make a repeated call ID ambiguous.
+                if wire.get("calls"):
+                    previous.append(wire)
                 continue
             for token, path, body in read_pairs(self.client, wire.get("tools", [])):
                 rel = self.aliases.get(path)
                 if rel is None or rel in good:
                     continue
-                producers = [q for q in previous if token in q.get("calls", [])]
-                if len(producers) != 1 or producers[0]["end"] > wire.get("start", ""):
-                    continue
-                producer = producers[0]
-                if producer["calls"].count(token) != 1:
-                    continue
-                if not wire.get("controller_request") or producer["controller_request"] == wire["controller_request"]:
+                producer = origin_for(previous, token, self.session, wire)
+                if not producer or not wire.get("controller_request"):
                     continue
                 relative = path.removeprefix(self.home + "/")
                 raw = self.parts[rel]

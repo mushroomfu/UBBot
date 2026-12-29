@@ -110,6 +110,7 @@ function parseArgs(argv) {
     "rollback",
     "resolve-id",
     "resolve-entry",
+    "verify-facts",
     "status",
     "pack-release",
   ]);
@@ -687,6 +688,37 @@ function cmdResolveEntry(opts) {
   return EXIT_OK;
 }
 
+function cmdVerifyFacts(opts) {
+  const alias = ALIAS_MAP[opts.positional[0]];
+  if (opts.positional.length !== 1 || alias?.kind !== "workflow") {
+    throw new CliError("Usage: ubbot verify-facts <workflow> --project <dir> --json", EXIT_USAGE);
+  }
+  const project = opts.project ? path.resolve(opts.project) : currentProject(process.cwd());
+  const selection = resolveSelection(resolveHome(opts), project);
+  const entry = resolveEntry(selection, alias.id);
+  const root = entry.payload_root;
+  const files = selection.manifest.files;
+  if (!files["engines/verified/__main__.py"]) {
+    throw new CliError("Selected version lacks verified delivery", EXIT_BLOCKED);
+  }
+  for (const [rel, sha] of Object.entries(files)) {
+    if (!rel.startsWith("engines/")) continue;
+    const file = safeResolveUnder(root, rel);
+    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() || sha256File(file) !== sha) {
+      throw new CliError("Changed or missing engine file: " + rel, EXIT_BLOCKED);
+    }
+  }
+  // Preserve signed integers and duplicate-key detection by passing raw bytes.
+  const child = spawnSync(process.env.UBBOT_PYTHON || (process.platform === "win32" ? "python" : "python3"),
+    ["-E", "-s", "-S", "-B", "-m", "engines.verified", entry.workflow_id],
+    { cwd: root, stdio: [0, "pipe", "pipe"], timeout: 45000, maxBuffer: 4 * 1024 * 1024 });
+  if (child.error || ![EXIT_OK, EXIT_BLOCKED].includes(child.status) || !child.stdout?.length) {
+    throw new CliError("Cannot run verified delivery. Check Python 3.10+ and UBBOT_PYTHON.", EXIT_BLOCKED);
+  }
+  fs.writeFileSync(1, child.stdout);
+  return child.status;
+}
+
 function cmdResolveId(opts) {
   const raw = opts.positional[0];
   if (!raw) throw new CliError("Usage: ubbot resolve-id <id-or-alias>", EXIT_USAGE);
@@ -716,7 +748,8 @@ function cmdPackRelease(opts) {
 function usageText() {
   return [
     `ubbot v${PKG.version} — Unified Bus AI Workflow Installer & CLI`,
-    "Commands: install | uninstall | doctor | catalog | enable | disable | check-update | upgrade | rollback | resolve-id | resolve-entry | status | pack-release",
+    "Commands: install | uninstall | doctor | catalog | enable | disable | check-update | upgrade | rollback | resolve-id | resolve-entry | verify-facts | status | pack-release",
+    "Facts: verify-facts <workflow> --project <dir> --json < request.json (read-only, Python 3.10+)",
     "Trigger: resolve-entry <workflow> [--project <root>] [--home <home>] --json (defaults to nearest .ubbot/project.json)",
     "Exit codes: 0=ok, 1=failure, 2=usage, 3=blocked",
   ];
@@ -743,6 +776,7 @@ function runCli(argv) {
       case "rollback": return cmdRollback(opts);
       case "resolve-id": return cmdResolveId(opts);
       case "resolve-entry": return cmdResolveEntry(opts);
+      case "verify-facts": return cmdVerifyFacts(opts);
       case "pack-release": return cmdPackRelease(opts);
       default:
         throw new CliError(`Unknown command: ${opts.command}`, EXIT_USAGE);

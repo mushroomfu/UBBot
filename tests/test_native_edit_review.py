@@ -29,6 +29,15 @@ class NativeReview(unittest.TestCase):
         self.assertEqual(review(before, {"p.c": loop.replace("consume", "cursor = NULL; consume")}, []), [])
         self.assertEqual(review({"p.c": loop}, {"p.c": loop + "\n"}, []), [])
 
+    def test_state_transport(self):
+        old = {"d.c": "send_state(dev, 0);"}
+        updated = {"d.c": "send_state(dev, STATE_READY);"}
+        self.assertEqual([i["code"] for i in review(old, updated, ["enum { STATE_READY };"])], ["status_contract"])
+        for new in ("send_state(dev, 0); send_state(dev, STATE_READY);",
+                    "send_state(other, STATE_READY);", "/* send_state(dev, STATE_READY); */",
+                    "send_value(dev, STATE_READY);", "send_state(dev, 0);"):
+            self.assertFalse(review(old, {"d.c": new}, ["enum { STATE_READY };"]))
+
     def test_path_mismatch(self):
         with self.assertRaises(ValueError):
             review({"other.c": ""}, {"p.c": "return 1;"}, [])

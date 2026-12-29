@@ -215,9 +215,23 @@ def _evidence(draft, root, public, symptom, report):
             valid = isinstance(key, str) and _OBS.fullmatch(key)
             path = "observation_receipts" + ("." + key if valid else "")
             report(path, "uncited", "回执没有对应的有效行引用。", "warning" if valid else "error")
+    # Runner workspaces expose a digest ledger containing only actual fetches.
+    # Never fall back to a fixture file when a live inventory is present.
+    fetched = None
+    if (root/"observation_digests.json").exists() or (root/"observation_digests.json").is_symlink():
+        try:
+            fetched = json.loads(_read(root,"observation_digests.json"))
+            if not isinstance(fetched,dict):
+                raise ValueError
+        except (OSError,ValueError,RecursionError):
+            report("observation_receipts","fetch_ledger","无法验证当前会话的观测摘要。")
+            return {}
     # An unreferenced receipt, catalog entry or free-text ID never triggers I/O.
     for key, ranges in spans.items():
         base = "observation_receipts." + key
+        if fetched is not None and not re.fullmatch("[0-9a-f]{64}",str(fetched.get(key,""))):
+            report(base,"not_fetched","缺少本次会话真实取回记录。")
+            continue
         receipt = receipts.get(key)
         digest = fact = None
         if not isinstance(receipt, dict):
@@ -242,6 +256,9 @@ def _evidence(draft, root, public, symptom, report):
         except OSError:
             report(ranges[0][0], "unreadable", "观测无法安全读取，未核验原文和摘要。", "warning")
             continue
+        if fetched is not None and hashlib.sha256(raw).hexdigest()!=fetched[key]:
+            report(base,"changed_observation","观测文件已偏离本次取回的字节摘要。")
+            continue
         if digest and hashlib.sha256(raw).hexdigest() != digest:
             report(base + ".sha256", "hash_mismatch", "摘要与已提供日志的原始字节不符。")
         try:
@@ -260,8 +277,58 @@ def _evidence(draft, root, public, symptom, report):
             _check_fact(fact, base + ".supporting_fact", lines, cited, public, report)
     _pair_evidence(draft, snapshots, report)
     _decision_evidence(snapshots, report)
+    _compare_readout_keys(snapshots, receipts, report)
 
     _module_inventory(draft.get("primary_module"), snapshots, report)
+    return {k: pair for k, pair in snapshots.items() if pair[1]}
+
+
+def _compare_readout_keys(snapshots, receipts, report):
+    """Check whether citations let a reader follow one measurement across captures.
+
+    Only inspect the supplied snapshots. Report an ambiguity without selecting
+    a preferred record, exposing log text, or declaring what the diagnosis is.
+    """
+    marker = re.compile(
+        r"(?<![\w])(?P<unit>word|byte|offset|reg(?:ister)?)\s*(?:\+|=|:)\s*"
+        r"(?P<index>0[xX][0-9a-fA-F]{1,12}|\d{1,10})(?!\w)"
+        r"(?:(?!\b(?:word|byte|offset|reg(?:ister)?)\s*[+=:]).){0,112}?"
+        r"(?<!\w)(?P<value>0[xX][0-9a-fA-F]{2,16})(?!\w)", re.I)
+
+    def pairs(line):
+        return {(m['unit'].lower(), m['index'].lower(), m['value'].lower())
+                for m in marker.finditer(line)}
+
+    observations = []
+    for oid, (lines, cited) in snapshots.items():
+        receipt = receipts.get(oid)
+        if not isinstance(receipt, dict):
+            continue
+        fact = receipt.get("supporting_fact")
+        if not isinstance(fact, str) or not 24 <= len(fact) <= 160:
+            continue
+        if not any(fact in lines[n-1] for n in cited):
+            continue
+        available = {key for line in lines if len(line) <= 2048 for key in pairs(line)}
+        if available:
+            direct = pairs(fact)
+            # An exact zero-change summary can corroborate a direct pair only
+            # if its cited span also contains that pair. It never supplies the
+            # two required primary observations or overrides a conflicting one.
+            covered = set()
+            if not direct and re.search(r"(?<![\w/])0/[1-9]\d* numeric values changed\b", fact, re.I):
+                covered = {pair for n in cited for pair in pairs(lines[n-1])}
+            observations.append((available, direct, covered))
+    if len(observations) < 2:
+        return
+    common = set.intersection(*(a for a, _, _ in observations))
+    candidates = common.intersection(*(b | c for _, b, c in observations))
+    if common and not any(sum(pair in b for _, b, _ in observations) >= 2 for pair in candidates):
+        report("observation_receipts", "cross_capture_identity",
+               "When comparing captures, check whether the quoted lines identify the same "
+               "measurement by offset and raw value. Quote an exact contiguous span in each "
+               "source. If the value changed, distinguish the two observations explicitly.",
+               "warning")
 
 
 def _module_inventory(module, snapshots, report):
@@ -329,7 +396,7 @@ _OK = r"成功|通过|允许|接受|生效|succeed|success|accepted|applied|(?<!
 _DIRECTION = (r"升高|上升|下降|降低|增加|减少|增大|减小|增长|不再|仍然|消失|出现|复现|持续|"
               r"超时|恢复|异常|正常|超出|超过|[<>≤≥≠]|increase|decrease|drop|rise|persist|disappear|timeout")
 _DEVICE = re.compile(r"(?<![a-z0-9_])(?:/dev/)?[a-z][a-z_-]*\d[a-z0-9_-]*(?:\.[a-z0-9_-]+)*"
-                     r"|(?:设备|端口|网口|节点|device|port)\s*[a-z](?![a-z0-9])")
+                     r"|(?:设备|端口|网口|节点|\b(?:device|port)(?!s\b))\s*[a-z](?![a-z0-9])")
 _ASSIGN = re.compile(r"([a-z][a-z0-9_.-]*)(?:\s*(?:[=＝]|设为|改为|设置为|为)\s*|\s+)"
                      r"([-+]?(?:0x[\da-f]+|\d+(?:\.\d+)?)|on|off|enabled?|disabled?|true|false)(?![a-z0-9])")
 _OTHER_EVENT = r"硬件|计数器|丢包|链路异常|告警|counter|hardware|packet loss|alarm"
@@ -342,7 +409,7 @@ def _has(pattern, text):
 
 def _actions(target, warn):
     """Look for incomplete writes, keeping a later read or restore out of the arguments."""
-    steps = re.split(_BREAK, target)
+    steps = re.split(_BREAK + r"|\.(?=\s|$|[一-鿿])", target)
     writes = []
     for step in steps:
         action = re.split(_RESTORE, step, maxsplit=1)[0]
@@ -598,10 +665,23 @@ def _suggestion(suggestion, report):
     for field in fields[1:]:
         if devices and set(_DEVICE.findall(values[field])) - devices:
             warn(field, "device", "预测中出现了动作未指定的设备。")
-    operations = _actions(target, lambda code, message: warn(fields[0], code, message))
+    action_text = _command_actions(suggestion[fields[0]])
+    operations = _actions(action_text, lambda code, message: warn(fields[0], code, message))
     if operations:
         for field in fields:
-            _binding(values[field], operations, lambda code, message: warn(field, code, message))
+            text = values[field]
+            if action_text != target:
+                # Do not compare state transitions or the rollback value with the measured write.
+                text = _command_actions(suggestion[field], force=True)
+                text = re.split(_RESTORE, text, maxsplit=1)[0]
+                # A status read, state check or utility name is not the requested setting.
+                text = re.sub(r"\b(?:check|verify)\s+(?:netif_running|operstate|flags|state)\b", "check state", text)
+                text = re.sub(r"\b(?:readback|read back|reads? back)\s+"
+                              r"(?:shows?|returns?|reports?|yields?|keeps?|remains?|stays?)\s+", "read ", text)
+                text = re.sub(r"\b(?:dcb\s+\w+\s+show|ip\s+(?:-o\s+)?link\s+show)\s+(?:dev\s+)?[\w.-]+", "inspect ", text)
+                text = re.sub(r"\b(?:read|readback|read back|inspect)\s+(?=(?:ethtool|dcb)\b)", "inspect via ", text)
+                text = re.sub(r"\b(?:write|set)\s+(?:that|while|when|after|before|under|on)\b", "operation ", text)
+            _binding(text, operations, lambda code, message: warn(field, code, message))
     if suggestion[fields[1]].strip() == suggestion[fields[2]].strip():
         report(prefix + fields[2], "identical", "正反预测完全相同。")
     else:
@@ -624,12 +704,12 @@ def _suggestion(suggestion, report):
 
 
 
-def _reset_contrast(draft, symptom, report, root):
+def _reset_contrast(draft, symptom, report, citations):
     """Inspect the incident supplied to both arms, never enumerate withheld observations."""
     initial = str(symptom.get("initial_symptom","")).lower()
     if "reset" not in initial or not re.search(r"\b(?:elr|recovery)\b", initial):
         return
-    _review_chain(draft, root, report)
+    _review_chain(draft, report, citations)
     proposal = draft.get("first_suggestion")
     if not isinstance(proposal,dict):
         return
@@ -655,26 +735,13 @@ def _reset_contrast(draft, symptom, report, root):
     if re.search(r",\s*or\b|;\s*or\b|或者|或是",no):
         warning("expected_if_false","competing_refutations",
                 "Use one decisive opposite outcome under the same test condition.")
-    refs=draft.get("observed_evidence_refs",[])
-    if isinstance(refs,list) and len({s.split(":")[0] for s in refs if isinstance(s,str)}) < 2:
+    if len(citations) < 2:
         report("observed_evidence_refs","timeline",
                "Verify the event order and the first decision against actual observations, including the post-recovery result. Attribute each emitter separately.", "warning")
 
 
     # Inspect only evidence already requested by the session, using citation ranges.
-    citations = {}
-    for ref in refs if isinstance(refs,list) else []:
-        m=_REF.fullmatch(ref) if isinstance(ref,str) else None
-        if not m:
-            continue
-        begin,end=int(m[2]),int(m[3] or m[2])
-        if 0<=end-begin<100:
-            citations.setdefault(m[1],set()).update(range(begin,end+1))
-    for oid,numbers in citations.items():
-        try:
-            lines=_read(root,"fixture","observations",oid+".log").decode("utf-8-sig").splitlines()
-        except (OSError,UnicodeError):
-            continue
+    for oid, (lines, numbers) in citations.items():
         covered=" ".join(line for i,line in enumerate(lines,1) if i in numbers)
         if not re.search(r"reset|recover", covered, re.I):
             continue
@@ -695,22 +762,9 @@ def _reset_contrast(draft, symptom, report, root):
 
 
 """Extra submission checks use only client-visible sources and requested observations."""
-def _review_chain(draft, root, report):
-    import re
-    refs = draft.get("observed_evidence_refs") or []
-    cited = {}
-    for ref in refs if isinstance(refs, list) else []:
-        m = _REF.fullmatch(ref) if isinstance(ref,str) else None
-        if not m: continue
-        start, stop = int(m[2]), int(m[3] or m[2])
-        if start <= stop < start+100:
-            cited.setdefault(m[1],set()).update(range(start,stop+1))
-    sources, passages, owners = {},{},set()
-    for k,lines in cited.items():
-        try:
-            rows = _read(root,"fixture","observations",k+".log").decode("utf-8-sig").splitlines()
-        except (OSError,UnicodeError):continue
-        passages[k]=(rows,lines)
+def _review_chain(draft, report, passages):
+    sources, owners = {}, set()
+    for rows, _ in passages.values():
         for line in rows:
             inventory = re.search(r"\bdrivers=\[([a-zA-Z0-9_, ]+)\]",line)
             if inventory:
@@ -752,10 +806,11 @@ def check(draft: dict, workspace: Path) -> list[dict]:
         return issues
     task, initial, symptom = _public(workspace, report)
     _schema(draft, symptom, report)
-    _evidence(draft, workspace, (task, initial), symptom, report)
-    _reset_contrast(draft, symptom, report, workspace)
+    citations = _evidence(draft, workspace, (task, initial), symptom, report)
+    _reset_contrast(draft, symptom, report, citations)
     _review_paired_windows(draft.get("first_suggestion"),report)
     _review_intervention_evidence(draft.get("first_suggestion"),report)
+    _interface_phases(draft.get("first_suggestion"), report)
     _check_final_conditions(draft.get("first_suggestion"),report)
     _experiment_consistency(draft.get("first_suggestion"), report)
     _inspect_operation_chain(draft.get("first_suggestion"), report)
@@ -872,17 +927,108 @@ def _review_intervention_evidence(proposal, report):
                 break
 
 
+_PHASE_SWITCH = re.compile(
+    r'\bip\s+link\s+set\s+(?:dev\s+)?(?P<dev>[\w:@-]+(?:\.[\w-]+)*)\s+(?P<state>up|down)\b', re.I)
+_INTERFACE_OP = re.compile(
+    r'\bethtool\s+-(?P<flag>[LCGlcg])\s+(?P<dev>[\w:@-]+(?:\.[\w-]+)*)'
+    r'(?=\s|$|[,.;\x22\x27\x60，。；])(?:\s+(?P<key>[\w.-]+)\s+(?P<val>\d+)\b)?')
+
+
+def _command_actions(action, force=False):
+    """Keep case-sensitive CLI flags distinct in the generic prose check."""
+    if not force and (not _PHASE_SWITCH.search(action) or not any(
+            x['flag'].isupper() and x['key'] for x in _INTERFACE_OP.finditer(action))):
+        return action.casefold()
+
+    def render(m):
+        if m['flag'].isupper() and m['key']:
+            return f" write {m['key']}={m['val']}, "
+        if m['flag'].islower() and not m['key']:
+            return f" read {m['dev']}, "
+        return m.group()
+
+    # The state change and command-to-device binding are checked independently.
+    switches = _PHASE_SWITCH.sub(lambda m: ' state ' + m['state'] + ' ', action)
+    return _INTERFACE_OP.sub(render, switches).casefold()
+
+
+def _interface_phases(proposal, report):
+    """Bind each measured setter to a read before cleanup."""
+    if not isinstance(proposal, dict):
+        return
+    action = proposal.get('target_check')
+    if not isinstance(action, str) or len(action) > 400:
+        return
+    switches = list(_PHASE_SWITCH.finditer(action))
+    commands = list(_INTERFACE_OP.finditer(action))
+    if not commands or not switches:
+        return
+
+    def warn(code, note):
+        report('first_suggestion.target_check', code, note, 'warning')
+
+    if len({m['dev'] for m in commands + switches}) != 1:
+        warn('phase_device', 'Check the network interface on every state change, write, read and restore.')
+        return
+    cleanup = re.search(_RESTORE, action, re.I)
+    end = cleanup.start() if cleanup else len(action)
+    measured = [m for m in commands if m.start() < end]
+    setters = [m for m in measured if m['flag'].isupper()]
+    resets = [m for m in commands if m.start() >= end and m['flag'].isupper()]
+    if not setters and not any(m['key'] for m in measured):
+        return
+
+    identifiers = {(s['flag'], s['dev'], s['key'], s['val']) for s in setters}
+    for key in ('expected_if_true', 'expected_if_false'):
+        prediction = proposal.get(key)
+        if not isinstance(prediction, str) or len(prediction) > 400:
+            continue
+        trial = re.split(_RESTORE, prediction, maxsplit=1, flags=re.I)[0]
+        for m in _INTERFACE_OP.finditer(trial):
+            if m['flag'].isupper() and (m['flag'], m['dev'], m['key'], m['val']) not in identifiers:
+                report('first_suggestion.' + key, 'phase_prediction',
+                       'Verify the tested command in the prediction against its flag, device, key and value in the procedure.', 'warning')
+                break
+
+    phases = {}
+    for s in setters:
+        state = next((v['state'].lower() for v in reversed(switches) if v.start() < s.start()), 'initial')
+        phases.setdefault((s['flag'], s['key'], s['val']), set()).add(state)
+    if (any(bool(m['key']) != m['flag'].isupper() for m in measured)
+            or any(len(states) < 2 for states in phases.values())):
+        warn('phase_command', 'Check flag case and the exact argument list. Repeat the identical setting and value after changing state. Name both measured commands separately.')
+    for s in setters:
+        boundary = min([end] + [m.start() for m in switches + setters if m.start() > s.start()])
+        if not any(m['flag'] == s['flag'].lower() and not m['key']
+                   and s.end() <= m.start() < boundary for m in measured):
+            warn('phase_query', 'Use the matching case-sensitive read command for the same device after each write, before the next state transition or cleanup.')
+            break
+    if not re.search(_STATUS, action[:end].lower()):
+        warn('phase_status', 'Record the return status of both writes before recovery.')
+    if setters and not any(m.start() > setters[-1].start() and m['state'].lower() != switches[0]['state'].lower()
+                           for m in switches):
+        warn('phase_restore_state', 'Check that the original interface state is restored after measurements.')
+    if any(not any(m['flag'] == s['flag'] and m['key'] == s['key'] and m['val'] != s['val']
+                   for m in resets) for s in setters if s['key']):
+        warn('phase_rollback', 'Identify the previous setting and restore it separately from the original operational state. Verify both before leaving the test.')
+
+
 def _check_final_conditions(proposal, report):
     """Cross-check the planned operation, the proof it ran and the measured endpoint."""
     if not isinstance(proposal,dict):return
     names=('target_check','expected_if_true','expected_if_false')
     if not all(isinstance(proposal.get(k),str) and proposal[k] for k in names):return
     a,y,n=(proposal[k].lower() for k in names)
-    if not re.search(r'\b(?:reset|elr|resume|link_state|link)\b|复位|链路',a):return
+    # Ignore interface administration syntax when deciding if this is a reset recovery test.
+    scope = _PHASE_SWITCH.sub(' ', a)
+    scope = re.sub(r'\bip\s+(?:-o\s+)?link\s+(?:show|list)\b', ' ', scope)
+    recovery = bool(re.search(r'\b(?:reset|elr|resume|link_state|link)\b|复位|链路',scope))
+    if not recovery and scope == a:return
     def note(field,code,msg):report('first_suggestion.'+field,code,msg,'warning')
     for k in names:
         size=len(proposal[k])
         if 325<size<=400:note(k,'remaining_chars',f'当前 {size}/400 字符，仅余 {400-size}。终稿删去重复背景，不扩写已核实的字段。')
+    if not recovery:return
     ret=r'\b(?:ret|rc|status)\s*=\s*(?:0|success)\b|成功执行|执行成功'
     if re.search(r'\b(?:re-?arm|re-?issue|send|pulse|dispatch|preserv\w*|replay\w*|bypass|directly|invoke|issue)\b|补发|重放|直接|绕过',a):
         decisive=re.split(r'[;。]\s*(?:if|若|如果)',n)[0]
@@ -969,7 +1115,7 @@ def _experiment_consistency(proposal, report):
                          r"|调用|执行|开启|应用|注入|重放|重试|触发|补发|重启|对比|跟踪|核对", clause):
             note(0, "intervention_step", "Start the test phase with the actual intervention. Record which mechanism changes, how to apply it and how to tell that the action ran.")
     if re.search(r"\b(?:control|intervention)\b|干预|对照", target):
-        timescale = r"\b(?:immediately|before|after|during|until|within|post[- ]\w+|at\s+t\b)\b|\d+\s*(?:ms|s)\b|之后|之内|立即|毫秒|期间"
+        timescale = r"\b(?:immediately|immediate\s+(?:readback|read|measurement|sample|\w+\s+get)|before|after|during|until|within|post[- ]\w+|at\s+t\b)\b|\d+\s*(?:ms|s)\b|之后|之内|立即|毫秒|期间"
         if not all(re.search(timescale, s) for s in (yes, no)):
             note(2, "measurement_reference", "Bind both predictions to the same explicit measurement point or duration. Distinguish the time of injection from the sampling window.")
 

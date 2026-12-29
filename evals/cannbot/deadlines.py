@@ -19,7 +19,7 @@ def bound(connection,ctx,record):
  channel=connection.sock
  if channel is not None:
   current=channel.gettimeout()
-  channel.settimeout(min(timeout(ctx),current) if current else timeout(ctx))
+  channel.settimeout(min(timeout(ctx),current) if current is not None else timeout(ctx))
  def stop():
   record['deadline_interrupted']=True
   try:
@@ -35,3 +35,6 @@ def bound(connection,ctx,record):
  finally:
   kill.cancel()
   kill.join()
+  if channel is not None:
+   try:channel.settimeout(current)
+   except OSError:pass  # The call may have closed the socket.

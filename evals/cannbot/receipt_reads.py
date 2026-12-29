@@ -10,6 +10,77 @@ from collections import Counter
 def digest(b):
     return hashlib.sha256(b).hexdigest()
 
+def _nonempty(value):
+    return isinstance(value, str) and bool(value.strip())
+
+def _ids_ok(value):
+    return isinstance(value, list) and bool(value) and all(_nonempty(item) for item in value)
+
+def valid_receiver(incoming, sid):
+    """Pending receivers may omit completion metadata, but supplied fields must be valid."""
+    if not _nonempty(sid) or not isinstance(incoming, dict) or incoming.get('session') != sid:
+        return False
+    start = incoming.get('start')
+    if not _nonempty(start):return False
+    if 'end' in incoming and (not _nonempty(incoming['end']) or incoming['end'] < start):return False
+    if 'controller_request' in incoming and not _nonempty(incoming['controller_request']):return False
+    if 'message_ids' in incoming and not _ids_ok(incoming['message_ids']):return False
+    if incoming.get('error') or ('status' in incoming and incoming['status'] != 200):return False
+    return True
+
+def origin_for(prior, token, sid, incoming):
+    """Find exactly one occurrence, including occurrences in invalid origin records."""
+    if not _nonempty(token) or not valid_receiver(incoming, sid) or not isinstance(prior, (list, tuple)):
+        return None
+    found = None
+    for row in prior:
+        if not isinstance(row, dict):return None
+        if not _nonempty(row.get('session')):return None
+        if row['session'] != sid:continue
+        calls = row.get('calls')
+        if not isinstance(calls, list) or not all(_nonempty(call) for call in calls):return None
+        count = calls.count(token)
+        if count:
+            if count != 1 or found is not None:return None
+            found = row
+    if found is None:return None
+    row = found
+    start, end, request = row.get('start'), row.get('end'), row.get('controller_request')
+    raw = row.get('raw_gateway_response_sha256')
+    if (row.get('status') != 200 or row.get('error') or not _nonempty(request)
+            or not _ids_ok(row.get('message_ids')) or not _nonempty(start) or not _nonempty(end)
+            or not start <= end <= incoming['start'] or not isinstance(raw, str)
+            or not re.fullmatch('[0-9a-f]{64}', raw)):
+        return None
+    if incoming.get('controller_request') == request:return None
+    return row
+
+def unique_tool_pair(client, messages, token):
+    """Count IDs even on malformed or wrongly attributed native events."""
+    if not isinstance(messages, list):return False
+    calls = replies = 0
+    for row in messages:
+        if not isinstance(row, dict):continue
+        if client == 'codex':
+            calls += row.get('type') == 'function_call' and row.get('call_id') == token
+            replies += row.get('type') == 'function_call_output' and row.get('call_id') == token
+        elif client == 'agy':
+            for item in row.get('parts') if isinstance(row.get('parts'),list) else ():
+                if not isinstance(item,dict):continue
+                op, rep = item.get('functionCall'), item.get('functionResponse')
+                calls += isinstance(op,dict) and op.get('id') == token
+                replies += isinstance(rep,dict) and rep.get('id') == token
+        elif client == 'claude':
+            for item in row.get('content') if isinstance(row.get('content'),list) else ():
+                if not isinstance(item,dict):continue
+                calls += item.get('type') == 'tool_use' and item.get('id') == token
+                replies += item.get('type') == 'tool_result' and item.get('tool_use_id') == token
+        else:
+            for item in row.get('tool_calls') if isinstance(row.get('tool_calls'),list) else ():
+                calls += isinstance(item,dict) and item.get('id') == token
+            replies += row.get('role') == 'tool' and row.get('tool_call_id') == token
+    return calls == replies == 1
+
 def _json_unique(pairs):
     out = {}
     for k,v in pairs:
@@ -25,7 +96,7 @@ def read_pairs(client, messages):
                'claude':'Read','codex':'read_file','agy':'read_file'}
     path_key = {'opencode':'filePath','dsh':'file_path','kimi':'path','zcode':'file_path',
                 'claude':'file_path','codex':'path','agy':'Path'}
-    if client not in allowed:
+    if client not in allowed or not isinstance(messages, (list, tuple)):
         return
     def call(token, verb, args, ok=True):
         if not isinstance(token,str) or not token:
@@ -38,6 +109,7 @@ def read_pairs(client, messages):
             except (ValueError,RecursionError):return
         if not isinstance(args,dict):
             return
+        if not all(isinstance(k,str) for k in args):return
         paths=[k for k in args if k.casefold() in ('file_path','filepath','path','absolutepath','targetfile','uri','file')]
         if paths!=[path_key[client]] or not isinstance(args[paths[0]],str):
             return
@@ -57,7 +129,7 @@ def read_pairs(client, messages):
             elif record.get('type')=='function_call_output':
                 result(record.get('call_id'),record.get('output'),not record.get('is_error'))
         elif client=='agy':
-            for item in record.get('parts',[]) or ():
+            for item in record.get('parts',[]) if isinstance(record.get('parts'),list) else ():
                 if not isinstance(item,dict):continue
                 op=item.get('functionCall')
                 if isinstance(op,dict):
@@ -66,15 +138,18 @@ def read_pairs(client, messages):
                 if isinstance(rep,dict):
                     result(rep.get('id'),rep.get('response'),rep.get('name')==allowed[client] and record.get('role')=='model')
         elif client=='claude':
-            for item in record.get('content',[]) or ():
+            for item in record.get('content',[]) if isinstance(record.get('content'),list) else ():
                 if not isinstance(item,dict):continue
                 if item.get('type')=='tool_use':
                     call(item.get('id'),item.get('name'),item.get('input'),record.get('role')=='assistant')
                 if item.get('type')=='tool_result':
                     result(item.get('tool_use_id'),item.get('content'),record.get('role')=='user'and not item.get('is_error'))
         else:
-            for op in record.get('tool_calls',[]) or ():
-                if not isinstance(op,dict)or not isinstance(op.get('function'),dict):continue
+            for op in record.get('tool_calls',[]) if isinstance(record.get('tool_calls'),list) else ():
+                if not isinstance(op,dict):continue
+                if not isinstance(op.get('function'),dict):
+                    call(op.get('id'),None,None,False)
+                    continue
                 spec=op['function']
                 call(op.get('id'),spec.get('name'),spec.get('arguments'),record.get('role')=='assistant' and op.get('type')=='function')
             if record.get('role')=='tool':
@@ -133,28 +208,13 @@ def verified_reads(client,job,files,messages):
 
 def source_proofs(client, job, files, incoming, prior, sid):
     """A source proof must refer to a distinct earlier service call in this very session."""
-    if not sid or sid!=incoming.get("session") or not incoming.get("start"):
+    if not valid_receiver(incoming, sid) or not isinstance(prior, (list, tuple)):
         return {}
-    origins={}
-    for response in prior:
-        if response.get("session")!=sid:continue
-        for token in response.get("calls",[]):
-            if not isinstance(token,str) or not token:continue
-            if token in origins:
-                origins[token]=None
-            else:
-                origins[token]=response
     checked={}
     for name,meta in verified_reads(client,job,files,incoming.get("tools",[])).items():
-        response=origins.get(meta["call_id"])
-        if not response or response.get("error") or response.get("status")!=200:
-            continue
-        if not response.get('controller_request'):continue
-        if not response.get("end") or response["end"]>incoming["start"]:
-            continue
-        raw=response.get("raw_gateway_response_sha256","")
-        if not re.fullmatch("[0-9a-f]{64}",raw) or not response.get("message_ids"):
-            continue
+        response=origin_for(prior, meta['call_id'], sid, incoming)
+        if not response:continue
+        raw=response['raw_gateway_response_sha256']
         checked[name]=dict(meta,request_id=response["controller_request"],response_digest=raw)
     return checked
 

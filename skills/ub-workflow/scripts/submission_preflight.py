@@ -39,6 +39,30 @@ def text(value):
     return value.strip() if type(value) is str else ""
 
 
+def _outer_condition(lines, a, b):
+    """The primary excerpt spans a branch end and its successor, but omits the condition."""
+    if a <= 1 or b-a < 2 or b-a >= 24:
+        return False
+    before = lines[a-2].split("//", 1)[0].strip()
+    if not re.fullmatch(r"(?:else\s+)?if\s*\([^;{}]+\)\s*\{", before):
+        return False
+    excerpt = "\n".join(lines[a-1:b])
+    # Ignore braces in comments and quoted data. Ambiguous excerpts need no advice.
+    if '/*' in excerpt or '*/' in excerpt or '\\\n' in excerpt:
+        return False
+    code = re.sub(r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*)''', ' ', excerpt)
+    depth = 0
+    for brace in re.finditer(r"[{}]", code):
+        if brace[0] == '{':
+            depth += 1
+        elif depth:
+            depth -= 1
+        else:
+            return bool(re.search(r"\w", code[:brace.start()]) and
+                        re.search(r"\w", code[brace.end():]))
+    return False
+
+
 class Review:
     def __init__(self, root):
         self.root = Path(root).resolve(strict=True)
@@ -133,6 +157,20 @@ class Review:
                         if tail and re.match(r"^(?:\{\s*)?(?:return|throw|goto|raise)\b", " ".join(tail)):
                             self.issue(key, "truncated_branch",
                                        "The citation ends on a condition. Check that it includes the actual outcome of each cited branch.", "warning")
+                    if valid and p.suffix.lower() in {".c", ".h", ".cc", ".cpp", ".hpp"}:
+                        # Includes continuations, but not comments, string literals or equality comparisons.
+                        if _outer_condition(lines, a, b):
+                            self.issue(key, "outer_condition",
+                                       "This span includes the end of a conditional and the following code. Check whether the omitted leading condition decides when the cited effect occurs.",
+                                       "warning")
+                        def continues(line):
+                            code = line.partition("//")[0].rstrip()
+                            return not code.lstrip().startswith(("/*", "*", "#")) and bool(
+                                re.search(r"(?:&&|\|\||<<|>>|\?|(?<![=!<>])=|\()\s*$", code))
+                        if ((a > 1 and continues(lines[a-2])) or (b < len(lines) and continues(lines[b-1]))):
+                            self.issue(key, "split_expression",
+                                       "Check both edges of the citation. Include the full multi-line condition or value computation with its result, within the 25-line limit.",
+                                       "warning")
                     if valid and not all(endpoints):
                         self.issue(key, "trim_range", "Prefer substantive code on both ends when possible.", "warning")
             except (ValueError, OSError):
@@ -165,7 +203,16 @@ class Review:
             reason = text(row.get("rationale"))
             self.require(20 <= len(reason) <= 800, key+".rationale", "Check the technical justification and size.")
             _review_revision_evidence(row, key, self.issue)
+            for kind,note in _transition_notes(row):
+                self.issue(key+'.rationale',kind,note,'warning')
             _location_context(self, row, key, reason)
+            claim = next((c for c in claims['claims'] if c.get('claim_id') == key), {})
+            _producer_scope(self, row, key, claim, witness)
+            _review_guard_evidence(self, row, key, witness, claim)
+            if row.get('invalidated_by_version_change') is True and _implicit_transition(reason):
+                self.issue(key+'.rationale', 'implicit_branch_outcomes',
+                           _branch_notice(self, row, witness),
+                           'warning')
             stale = row.get("invalidated_by_version_change", False)
             self.require(type(stale) is bool and (not stale or v=="reject"), key, "Check invalidation flag type and decision.")
             if stale is True:
@@ -280,6 +327,63 @@ class Review:
 
 
 
+# SPDX-License-Identifier: MulanPSL-2.0
+"""Advisories on a respondent's cross-revision explanation. No external expected outcome."""
+
+def _transition_notes(row):
+    import re
+    if not isinstance(row,dict) or row.get('invalidated_by_version_change') is not True:
+        return ()
+    body=row.get('rationale')
+    if not isinstance(body,str) or not 1<=len(body)<=4000:
+        return ()
+    # File names and line references are not subject changes.
+    clean=re.sub(r'(?:revisions[\\/])?v[12][\\/][a-zA-Z0-9_./-]+(?::L?\d+(?:-L?\d+)?)?', ' ', body)
+    labels=list(re.finditer(r'(?<![A-Za-z0-9_/])v([12])(?![A-Za-z0-9_/])',clean,re.I))
+    if not labels or labels[0][1]!='1':
+        return ()
+    current=next((m for m in labels if m[1]=='2'),None)
+    if current is None:
+        return ()
+    earlier=clean[:current.start()]
+    later=clean[current.end():]
+    actions=r'(?:returns?|returned|yields?|reports?|sets?|clears?|raises?|drops?)'
+    def head(s):
+        return re.findall(r'(?<![\w.>])([a-zA-Z]\w{1,96}_[a-zA-Z]{4,48})\s*\(',s)
+    short=set()
+    for name in set(head(earlier)):
+        suffix=name.rsplit('_',1)[1]
+        if len(suffix)<4 or name in head(later) or suffix in ('init','read','write','free','open','close','error','fail'):
+            continue
+        # A compact reference following a distinct, independently named call
+        # can leave readers unable to determine which operation produced a value.
+        label=re.escape(suffix)
+        alias=(r'(?:\b(?:a )?nonzero '+label+r' result\b|\b'+label+
+               r'[- ](?:failure|error)s?\b)(?: branch| path)?\s+'+actions+r'\b')
+        if (re.search(alias,later,re.I)
+                and re.search(r'\b(?:failures?|errors?|nonzero|fails?)\b',earlier,re.I)
+                and len(re.findall(r'\b'+actions+r'\b',later,re.I))>1):
+            short.add(suffix)
+    notes=[]
+    if short:
+        notes.append(('abbreviated_operation',
+            'More than one operation produces a result. Check that the abbreviated reference in the second revision identifies its original call unambiguously. Keep each condition and result together.'))
+    # When a summary mentions a prior result immediately after the new return,
+    # leave every preceding result and the final verdict intact.
+    lines=re.split(r'[。；;.!?]\s*(?!\d)',later)
+    for sentence in lines:
+        link=re.search(r'(?:[,，]\s*)?(?:so|hence|therefore|thus|故|因此|因而|所以)\s*(?:the |该)?(?:original |old |previous |prior |v1\s*|旧|原)',sentence,re.I)
+        if not link:continue
+        left,right=sentence[:link.start()],sentence[link.start():]
+        if (re.search(r'\b(?:return(?:s|ed)?|yield(?:s|ed)?)\b|返回|改为',left,re.I)
+                and re.search(r'(?<![a-zA-Z0-9])(?:0x[0-9a-f]+|[+-]?\d+|NULL|[A-Z][A-Z0-9_]{2,})(?![a-zA-Z0-9])',right)
+                and re.search(r'\b(?:obsolete|false|invalid|stale|rejected|no longer)\b|不再|过期|失效|不成立|驳回',right,re.I)):
+            notes.append(('mixed_conclusion',
+                'Check the boundary between the observed new behavior and the conclusion about an older value. Keep each verified branch result intact. State any conclusion about the earlier observation in its own sentence.'))
+            break
+    return notes
+
+
 def _review_revision_evidence(row, key, issue):
     """Review a rationale and its revision binding without choosing the verdict."""
     if not isinstance(row, dict):
@@ -356,6 +460,211 @@ def _review_revision_evidence(row, key, issue):
 
 
 
+def _implicit_transition(reason):
+    if not all(re.search(r'(?<![A-Za-z0-9_])'+version+r'(?![A-Za-z0-9_])',reason,re.I) for version in ("v1","v2")):
+        return False
+    return bool(re.search(r'\b(?:both|these|the same|those)\s+(?:branches|checks|conditions|guards|cases|paths)\b'
+                          r'|(?:两个|这两个|上述|所有|相同)(?:条件|检查|路径|分支|情况)',reason,re.I))
+
+
+def _joint_return_sites(review, row, witness):
+    """Match two ordered guard/return pairs within the author's own two cited windows.
+
+    This selects the wording of an existing warning only. No new facts, predicates,
+    return values or line numbers are returned to the author. Only the v2 bytes
+    are session-witnessed. Both excerpts are from the pinned public workspace.
+    """
+    if not isinstance(row, dict) or row.get("invalidated_by_version_change") is not True:
+        return False
+    if not isinstance(witness, dict) or not isinstance(witness.get("read_v2_files_sha256"), dict):
+        return False
+    pair = []
+    for version, key in (("v1", "v1_evidence_location"), ("v2", "evidence_location")):
+        loc = re.fullmatch(r"revisions/" + version + r"/([A-Za-z0-9_.\-/]{1,180}\.(?:h|c|cpp|cc)):L?([1-9]\d{0,5})(?:-L?([1-9]\d{0,5}))?",
+                           text(row.get(key)))
+        if not loc:
+            return False
+        name = loc[1]
+        if any(part in ("", ".", "..") or part[-1] == "." for part in name.split("/")):
+            return False
+        if pair and name != pair[0][0]:
+            return False
+        a, b = int(loc[2]), int(loc[3] or loc[2])
+        if not 0 <= b-a < 25:
+            return False
+        try:
+            file = review.root
+            for part in ("fixture", "revisions", version, *name.split("/")):
+                file = file / part
+                if file.is_symlink() or file.resolve(strict=True) != file:
+                    return False
+            if not file.is_file() or file.stat().st_size > 2**20:
+                return False
+            raw = file.read_bytes()
+            if version == "v2" and hashlib.sha256(raw).hexdigest() != witness["read_v2_files_sha256"].get(name):
+                return False
+            source = raw.decode("utf-8-sig").splitlines()
+        except (OSError, RuntimeError, ValueError):
+            return False
+        if b > len(source):
+            return False
+        # Avoid conditionals, quoted code, comments or continued lines hiding a site.
+        block = "\n".join(source[a-1:b])
+        if any(tok in block for tok in ('#', '//', '/*', '*/', '"', "'", '\\', '{', '}')):
+            return False
+        prefix = "\n".join(source[:a-1])
+        if prefix.rfind('/*') > prefix.rfind('*/') or prefix.rstrip().endswith('\\'):
+            return False
+        guards, returns = [], []
+        ready = False
+        for line in source[a-1:b]:
+            part = line.strip()
+            if not part:
+                continue
+            if ready:
+                value = re.fullmatch(r"return\s+(-?(?:0|[1-9]\d{0,18})|[A-Z][A-Z0-9_]{0,95})\s*;", part)
+                if not value:
+                    return False
+                returns.append(value[1])
+                ready = False
+                continue
+            test = re.fullmatch(r"if\s*\(\s*(!?\s*(?:[A-Za-z_]\w{0,60})(?:(?:->|\.)[A-Za-z_]\w{0,60}|\(\s*&?[A-Za-z_]\w{0,60}\s*\))?)\s*\)", part)
+            if test:
+                guards.append(test[1])
+                ready = True
+            elif not re.fullmatch(r"[A-Za-z_]\w*\s*=\s*[A-Za-z_]\w*\([^;{}()]{0,180}\);", part):
+                return False
+        if ready or len(guards) != 2 or len(set(guards)) != 2 or len(set(returns)) != 1:
+            return False
+        pair.append((name, guards))
+    return pair[0] == pair[1]
+
+
+def _branch_notice(review, row, witness):
+    if _joint_return_sites(review, row, witness):
+        return ("Check both guards against each revision you cited. Keep a shared outcome phrased once "
+                "when both guards are explicit, both take it in that revision and the reference is unambiguous. "
+                "Preserve verified statements verbatim. Correct only actual discrepancies. "
+                "Check reachability and exceptions independently. A textual match alone proves no behavior.")
+    return ("Check which conditions share the stated result in each revision. Keep the original wording "
+            "if the same two conditions are already unambiguous and their outcomes agree. Do not introduce unrelated paths.")
+
+
+def _producer_scope(review, row, key, claim, witness):
+    """Check a local call-site citation only when the current contract definition is also witnessed."""
+    if row.get("verdict") != "insufficient" or not isinstance(claim, dict):
+        return
+    subject = " ".join(text(claim.get(k)) for k in ("statement", "suspected_scope"))
+    if not re.search(r'\b(?:out[- ]of[- ]tree|external|third[- ]party)\b|外部|树外|第三方', subject, re.I):
+        return
+    if not re.search(r'\b(?:consumers?|callers?|call sites?)\b|调用方|消费方|调用点', subject, re.I):
+        return
+    names=set(re.findall(r'\b[a-z][a-z0-9]+_[a-z0-9_]+\b',subject))
+    if not names:
+        return
+    token=re.fullmatch(r'revisions/v2/([^:\r\n]+):L?(\d{1,6})(?:-L?(\d{1,6}))?',text(row.get('evidence_location')))
+    if not token:
+        return
+    digests=witness.get('read_v2_files_sha256') if isinstance(witness,dict)else None
+    if not isinstance(digests,dict):
+        return
+    root=(review.root/'fixture/revisions/v2').resolve()
+    def witnessed(rel):
+        if rel not in digests or not rel.endswith(('.c','.cc','.cpp','.h')) or '..'in rel or '\\'in rel:
+            return ''
+        try:
+            p=review.file('fixture/revisions/v2/'+rel)
+            if not p.is_relative_to(root) or p.stat().st_size>2**20:
+                return ''
+            raw=p.read_bytes()
+            if hashlib.sha256(raw).hexdigest()!=digests[rel]:
+                return ''
+            return raw.decode('utf8')
+        except (OSError,ValueError):
+            return ''
+    lines=witnessed(token[1]).splitlines()
+    a,b=int(token[2]),int(token[3]or token[2])
+    if not (0<a<=b<=len(lines)and b-a<25):
+        return
+    citation='\n'.join(lines[a-1:b])
+    calls={name for name in names if re.search(r'(?<![=!<>])=\s*'+re.escape(name)+r'\s*\(',citation)}
+    if not calls:
+        return
+    for name in array(row.get('checked_materials')):
+        if not isinstance(name,str) or not name.startswith('revisions/v2/'):
+            continue
+        rel=name[len('revisions/v2/'):]
+        if rel==token[1]:
+            continue
+        source=re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', ' ', witnessed(rel),flags=re.S)
+        if any(re.search(r'(?m)^[A-Za-z_][\w* \t]{0,120}\b'+re.escape(func)+r'\s*\([^;{}]{0,600}\)\s*\{',source)
+               for func in calls):
+            review.issue(key+'.evidence_location','external_contract_origin',
+                         'This citation shows an in-tree caller. Check the producer definition, decisive branch and return value. '
+                         'Keep exactly one primary span in evidence_location. Put supporting files in checked_materials and discuss the absent callers separately.',
+                         'warning')
+            return
+
+
+def _review_guard_evidence(review, row, key, witness, claim=None):
+    """Warn if a cited guard calls a separately defined selector whose decision is missing."""
+    if row.get("invalidated_by_version_change") is not True or not isinstance(witness, dict):
+        return
+    loc = re.fullmatch(r'revisions/v2/([^:\r\n]+):L?(\d{1,6})(?:-L?(\d{1,6}))?', text(row.get("evidence_location")))
+    if not loc or not loc[1].endswith((".c", ".h", ".cc", ".cpp")):
+        return
+    known = witness.get("read_v2_files_sha256")
+    rel = loc[1]
+    if not isinstance(known, dict) or rel not in known or '..' in rel or '\\' in rel:
+        return
+    try:
+        p = review.file("fixture/revisions/v2/" + rel)
+        if not p.is_relative_to((review.root / "fixture/revisions/v2").resolve()) or p.stat().st_size > 2**20:
+            return
+        raw = p.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != known[rel]:
+            return
+        lines = raw.decode("utf8").splitlines()
+    except (OSError, ValueError):
+        return
+    lo, hi = int(loc[2]), int(loc[3] or loc[2])
+    if not (0 < lo <= hi <= len(lines) and hi - lo < 25):
+        return
+    source = re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"',lambda m:'\n'*m[0].count('\n'),'\n'.join(lines),flags=re.S)
+    code = source.splitlines()
+    snippet = '\n'.join(code[lo-1:hi])
+    calls = set(re.findall(r'\bif\s*\(\s*!?\s*([A-Za-z_]\w*)\s*\(',snippet))
+    if not calls:
+        return
+    for match in re.finditer(r'(?m)^[ \t]*(?:static[ \t]+)?(?:inline[ \t]+)?bool[ \t]+([A-Za-z_]\w*)\s*\([^;{}]{1,400}\)\s*\{([^{}]{1,1400})\}',source):
+        if match[1] not in calls:
+            continue
+        if not re.search(r'\bif\s*\(.{1,480}?(?:&&|\|\|).{1,480}?\)\s*return\s+(?:true|false)\s*;',match[2],re.S):
+            continue
+        first = source.count('\n',0,match.start()) + 1
+        last = source.count('\n',0,match.end()) + 1
+        if last < lo or first > hi:
+            if isinstance(claim,dict):
+                # A caller span that covers the guarded operation and result can
+                # independently establish the claim without a second location.
+                statement = text(claim.get("statement"))
+                identifiers = set(re.findall(r'\b([a-zA-Z_]\w*)\s*\(', statement))
+                gated = {name for name in identifiers if re.search(
+                    r'\b'+re.escape(name)+r'\s*\(', '\n'.join(code[hi:hi+6]))}
+                absent = {name for name in gated if not re.search(r'\b'+re.escape(name)+r'\s*\(', snippet)}
+                complete = (re.search(r'(?m)^[\t ]*(?:static\s+)?(?:inline\s+)?[A-Za-z_]\w*\s+\w+\s*\([^;{}]*\)\s*\{',snippet)
+                            and re.search(r'\breturn\b[^;{}]*;\s*\}?\s*$',snippet)
+                            and (snippet.rstrip().endswith('}') or (hi < len(code) and code[hi].strip()=='}')))
+                if not absent and complete:
+                    continue
+                if not absent and len(re.findall(r'\b'+re.escape(match[1])+r'\s*\(',snippet))>1:
+                    continue
+            review.issue(key+".evidence_location", "delegated_guard",
+                         "The excerpt calls a predicate defined elsewhere. Check that the cited path covers the deciding condition, its outcome and the operation the claim says is guarded. Do not exchange a partial caller for a different incomplete path.",
+                         "warning")
+            break
+
+
 def _location_context(review, row, key, reason):
     """Require a concrete primary source when a negative claim rests on a code branch."""
     if row.get("verdict") != "insufficient":
@@ -397,6 +706,7 @@ def check_submission(workflow, raw, workspace):
     """Check only a model-authored proposal. Never edit it or compute a grade."""
     digest = hashlib.sha256(raw).hexdigest()
     check = Review(workspace)
+    diagnostics = None
     try:
         if len(raw) > MAX_DRAFT:
             raise ValueError("too long")
@@ -407,6 +717,16 @@ def check_submission(workflow, raw, workspace):
         check.issue("$", "json", "Submit one bounded JSON object with unique keys and finite values.")
     else:
         try:
+            if workflow in ("W02","W03","W04"):
+                # Resolve from this installed release only, including under python -I.
+                source = Path(__file__).resolve().parents[3]
+                sys.path.insert(0,str(source))
+                try:
+                    from engines.verified import preflight as facts
+                finally:
+                    sys.path.pop(0)
+                if Path(facts.__file__).resolve() != source/"engines/verified/preflight.py":
+                    raise ValueError("different product")
             if workflow in ("W02", "W04"):
                 import importlib.util
                 name = "preflight_" + workflow.lower()
@@ -415,13 +735,23 @@ def check_submission(workflow, raw, workspace):
                 sys.modules[name] = mod
                 spec.loader.exec_module(mod)
                 check.issues.extend(mod.check(data, check.root))
+                if workflow=="W02":
+                    diagnostics=facts.numerical(mod,check.root,data,check.issue)
+                else:
+                    diagnostics=facts.experiment(data.get("first_suggestion"),check.issue)
             else:
                 {"W01": check.development, "W03": check.recheck, "W05": check.delivery}[workflow](data)
-        except (ValueError, OSError, TypeError, KeyError, IndexError, RecursionError, AttributeError, OverflowError):
+                if workflow=="W03":
+                    diagnostics=facts.receipt_check(check.root,check.load("fixture/existing_findings.json"),
+                                                    check.load("session_receipt.json"),data,check.issue)
+        except (ValueError, OSError, TypeError, KeyError, IndexError, RecursionError, AttributeError, OverflowError, ImportError):
             check.issue("$", "input", "Check public inputs, field types and availability of actual tool receipts.")
     errors = sum(i["level"] == "error" for i in check.issues)
-    return dict(workflow=workflow, draft_sha256=digest, ready=(errors == 0), errors=errors,
+    result = dict(workflow=workflow, draft_sha256=digest, ready=(errors == 0), errors=errors,
                 warnings=len(check.issues)-errors, issues=check.issues)
+    if diagnostics is not None:
+        result["self_check"]=diagnostics
+    return result
 
 
 if __name__ == "__main__":

@@ -107,3 +107,104 @@ def run_lookup(job,folder,params):
     tmp.write_bytes(json.dumps(receipt,ensure_ascii=False).encode('utf8'))
     tmp.replace(folder/(key+'.json'))
     return key,result
+
+
+def config_sources(cache,paths,index):
+    """Read only literal, indexed project files at the frozen public commit.
+    Validate every blob against the same SHA-256 that the interactive source view uses.
+    """
+    if not paths or len(paths)>512 or len(paths)!=len(set(paths)):raise ValueError('invalid source set')
+    if any(k!='project/include/linux/kconfig.h' and not (k.endswith('/Kconfig')and k.count('/')<=3)for k in paths):
+        raise ValueError('non-configuration file')
+    if any(not isinstance(k,str) or not re.fullmatch(r'project/[\w.+/-]+',k)
+           or not all(part not in ('','.','..') for part in k.split('/')) or k not in index for k in paths):
+        raise ValueError('unindexed source')
+    cfg=json.loads((cache/'origin.json').read_bytes())
+    parent=cfg['parent']
+    if not re.fullmatch('[a-f0-9]{40}',parent) or not Path(cfg['repo']).is_absolute():
+        raise ValueError('invalid origin')
+    query=''.join(parent+':'+k[8:]+'\n'for k in paths).encode()
+    payload=subprocess.check_output(['git','-C',cfg['repo'],'cat-file','--batch'],input=query,timeout=18,stderr=subprocess.DEVNULL)
+    if len(payload)>32*1024*1024:raise ValueError('oversized public batch')
+    content={};i=0
+    for path in paths:
+        end=payload.index(b'\n',i)
+        m=re.fullmatch(rb'[a-f0-9]{40} blob ([0-9]{1,8})',payload[i:end])
+        if not m:raise ValueError('missing public blob')
+        start=end+1;i=start+int(m[1])
+        block=payload[start:i]
+        if payload[i:i+1]!=b'\n' or digest(block)!=index[path]:raise ValueError('snapshot mismatch')
+        i+=1
+        content[path[8:]]=block.decode('utf8',errors='replace').splitlines()
+    if i!=len(payload):raise ValueError('trailing bytes')
+    return content
+
+
+def _config_ranges(content,macros,symbols):
+    """Literal Kconfig stanzas and the macro expansion chain. No computed substitutions."""
+    found=[];definitions={}
+    for path,rows in sorted(content.items()):
+        if path.endswith('.h'):
+            for i,line in enumerate(rows):
+                if m:=re.match(r'^#\s*define\s+([A-Za-z_]\w*)\(',line):
+                    definitions.setdefault(m[1],[]).append((path,i))
+            continue
+        for i,row in enumerate(rows):
+            match=re.fullmatch(r'\s*(?:menu)?config\s+(\w+)\s*',row)
+            if not match or match[1] not in symbols:continue
+            end=i+1
+            while end<min(i+12,len(rows)) and rows[end].strip() and rows[end][0].isspace():
+                if rows[end].strip() in ('help','---help---'):break
+                end+=1
+            found.append((path,i,end))
+    yield from sorted(found)
+    queue=sorted(macros);seen=set()
+    while queue and len(seen)<16:
+        name=queue.pop(0)
+        if name in seen:continue
+        seen.add(name)
+        for path,i in definitions.get(name,[]):
+            rows=content[path];end=i+1
+            while end<min(len(rows),i+6) and rows[end-1].endswith('\\'):end+=1
+            # Include a directly attached source comment, bounded at its opening.
+            left=i
+            if i and rows[i-1].strip().endswith('*/'):
+                left=next((j for j in range(i-1,max(i-10,-1),-1)if rows[j].lstrip().startswith('/*')),i)
+            yield path,left,end
+            if left!=i:yield path,i,end
+            for token in re.findall(r'\b([a-zA-Z_]\w*)\b','\n'.join(rows[i:end])):
+                if token in definitions and token not in seen and token not in queue:queue.append(token)
+
+
+def config_excerpts(cache,source_map,limit):
+    """Optionally fill unused source-map space from public configuration declarations.
+    These are preloaded inputs, never model tool calls, answer fragments or test receipts.
+    """
+    if not isinstance(source_map,str)or type(limit)is not int or len(source_map.encode())>limit:
+        raise ValueError('invalid excerpt bounds')
+    lines=[ln.partition(' ')[2]for ln in source_map.splitlines()if re.match(r'^\d+ \s*#\s*(?:if|elif)\b.*\bCONFIG_\w+',ln)]
+    macros=set(re.findall(r'\b([A-Za-z_]\w*)\s*\(\s*CONFIG_\w+\s*\)','\n'.join(lines)))
+    symbols=set(re.findall(r'\bCONFIG_(\w+)','\n'.join(lines)))
+    if not symbols or not macros or not source_map.endswith('\n'):return source_map,{}
+    index=json.loads((cache/'index.json').read_bytes())
+    old={row[5:]for row in source_map.splitlines() if row.startswith('FILE ')}
+    names=sorted(k for k in index if k[8:]not in old and k.startswith('project/')and
+                 (k=='project/include/linux/kconfig.h' or (k.endswith('/Kconfig')and k.count('/')<=3)))
+    if not names or len(names)>512:return source_map,{}
+    content=config_sources(cache,names,index)
+    chosen={};view=source_map
+    for filename,a,b in _config_ranges(content,macros,symbols):
+        candidate={name:set(numbers) for name,numbers in chosen.items()}
+        additions=set(range(a,b))-candidate.get(filename,set())
+        if not additions:continue
+        candidate.setdefault(filename,set()).update(additions)
+        out=[]
+        for name,group in candidate.items():
+            out.append('FILE '+name)
+            prev=None
+            for i in sorted(group):
+                if prev is not None and i>prev+1:out.append('...')
+                out.append(str(i+1)+' '+content[name][i]);prev=i
+        new=source_map+'\n'.join(out)+'\n'
+        if len(new.encode())<=limit:chosen=candidate;view=new
+    return view,{k:dict(sha256=index['project/'+k],lines=sorted(i+1 for i in v))for k,v in chosen.items()}

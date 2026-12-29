@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 import json
 from source_transport import _links,_unwrap,_loads,digest,encoded
+from receipt_reads import valid_receiver, origin_for, unique_tool_pair
 
 def classify(text, key):
     if not isinstance(key,str) or not re.fullmatch('[a-f0-9]{12}',key):return 'invalid_receipt'
@@ -17,7 +18,7 @@ def classify(text, key):
     return 'exact' if value['check_id']==key else 'identifier_mismatch'
 
 def bind(folder,job,client,sid,report,wire,answer):
-    key=report.get('check_id')
+    key=report.get('check_id') if isinstance(report,dict) else None
     state=classify(answer,key)
     out=dict(format=state,bound=False,verified=False)
     def reject(why):return dict(out,reason=why)
@@ -34,12 +35,14 @@ def bind(folder,job,client,sid,report,wire,answer):
             if 'diff'in report and 'diff_parts'in report:return reject('ambiguous_patch_echo')
             text=report['diff'] if 'diff'in report else ''.join(report['diff_parts'])
             if len(hashes)!=1 or digest(text.encode('utf8'))!=hashes[0]:return reject('patch_echo')
-        if not wire or any(e.get('session')!=sid for e in wire):return reject('session')
+        if not isinstance(wire,list) or not wire or any(not isinstance(e,dict) or e.get('session')!=sid for e in wire):return reject('session')
         last=wire[-1]
-        if not last.get('receipt_only')or last.get('status')!=200 or last.get('error')or last.get('calls')or not last.get('message_ids'):
+        if (not valid_receiver(last,sid) or last.get('receipt_only') is not True
+                or last.get('status') != 200 or last.get('calls') != [] or not last.get('message_ids')):
             return reject('no_terminal_exchange')
         hits=[]
         for token,params,obj,attr in _links(client,last.get('tools',[]),'native_delivery'):
+            if not unique_tool_pair(client,last.get('tools'),token):continue
             host=None
             if client!='codex':
                 host=str(job).replace('\\','/').rstrip('/')+'/lab/review-'+key+'.json'
@@ -50,11 +53,8 @@ def bind(folder,job,client,sid,report,wire,answer):
             if '(line truncated to 2000 chars)'in decoded and key in decoded:
                 return reject('truncated_tool_result')
             if encoded(_loads(decoded))!=encoded(report):continue
-            issued=[p for p in wire[:-1]if token in p.get('calls',[])]
-            if len(issued)!=1:continue
-            origin=issued[0]
-            if origin.get('status')!=200 or origin.get('error')or not origin.get('message_ids') or origin['end']>last['start']:continue
-            if not re.fullmatch('[0-9a-f]{64}',origin.get('raw_gateway_response_sha256')or ''):continue
+            origin=origin_for(wire[:-1],token,sid,last)
+            if not origin:continue
             if client!='codex':
                 if key not in origin.get('draft_checks',[]):continue
                 mapping=_loads((Path(folder)/'tool-map'/(key+'.json')).read_bytes())

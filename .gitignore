@@ -47,3 +47,14 @@ Thumbs.db
 /docs/migration/kdebug_source_log_snapshot.txt
 **/wire-*.json
 **/usage.jsonl
+
+# Local evidence and native build caches
+**/external-cas/
+**/proof/snapshot*/
+**/control-transfer.zst
+*.partial
+*.zst
+vmlinux
+vmlinux.o
+W01-*-evidence.zip
+UBBot-W01-*.zip

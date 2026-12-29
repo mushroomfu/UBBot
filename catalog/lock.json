@@ -156,7 +156,7 @@
       "license": "MIT",
       "license_verified": true,
       "declared_name": "ub-workflow",
-      "sha256": "58814c14bbef253ab8e359e02772b41998ccc205cce212d11a50045c88bdfbfc"
+      "sha256": "9ca1b97ea4bba3d684365183bbfcd4b47ab1c09f939697eb9b05b4b510dc7bb7"
     },
     "ub-requirement": {
       "path": "skills/ub-requirement/SKILL.md",

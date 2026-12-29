@@ -29,8 +29,12 @@ class BudgetBook:
  def open(self,card,attempt):
   w,rid=card['assessment'],card['run_id']
   if not rid or not attempt or w not in self.limits:raise ValueError('missing identity')
+  if (not all(isinstance(v,str)and v and v.strip()==v for v in
+          [card.get('client'),card.get('opaque_task_id'),card.get('arm'),rid,attempt])
+          or type(card.get('round'))is not int or card['round']<1):raise Limit('invalid case binding')
   binding=digest({k:card[k]for k in ['client','opaque_task_id','round','arm','assessment']})
   with self.write() as c:
+   if c.execute('SELECT 1 FROM cases WHERE binding=? AND rid<>? LIMIT 1',(binding,rid)).fetchone():raise Limit('identity already registered')
    c.execute('INSERT OR IGNORE INTO cases VALUES(?,?,?)',(rid,w,binding))
    if c.execute('SELECT binding FROM cases WHERE rid=?',(rid,)).fetchone()[0]!=binding:raise Limit('identity changed')
    if c.execute('SELECT count(*) FROM attempts WHERE rid=? AND ms IS NULL',(rid,)).fetchone()[0]:raise Limit('active attempt')

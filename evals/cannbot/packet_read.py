@@ -1,7 +1,7 @@
 """Verify a full native task packet, never a directory listing or a path mention."""
 import hashlib
 import re
-from receipt_reads import read_pairs
+from receipt_reads import read_pairs, valid_receiver, origin_for
 
 def signature(data):return hashlib.sha256(data).hexdigest()
 
@@ -25,15 +25,14 @@ def view_matches(client,text,job,body,relative_path='packet.txt'):
     return False
 
 def confirmed(client,job,raw,expected,session,wire,earlier):
-    if not session or wire.get('session')!=session or not raw or signature(raw)!=expected:return None
+    if not valid_receiver(wire,session) or not isinstance(raw,bytes) or not raw or signature(raw)!=expected:return None
+    try:text=raw.decode('utf8')
+    except UnicodeError:return None
     home=str(job).replace('\\','/').rstrip('/')
     for token,path,value in read_pairs(client,wire.get('tools',[])):
         if path not in ('packet.txt',home+'/packet.txt'):continue
-        origin=[q for q in earlier if token in q.get('calls',[])and q.get('session')==session]
-        if len(origin)!=1:continue
-        q=origin[0]
-        if q.get('status')!=200 or q.get('error')or not q.get('end') or q['end']>wire['start']:continue
-        if not q.get('message_ids') or not re.fullmatch('[a-f0-9]{64}',q.get('raw_gateway_response_sha256')or ''):continue
-        if view_matches(client,raw.decode('utf8'),home,value):
+        q=origin_for(earlier,token,session,wire)
+        if not q:continue
+        if view_matches(client,text,home,value):
             return dict(call=token,origin=q['controller_request'],session=session,packet=expected)
     return None

@@ -2,7 +2,7 @@
 name: ub-workflow
 description: |
   ub-workflow skill 目录的工具包索引。
-  agent 的完整行为规范在 agents/ub-leader.md（职责范围 + 输入契约 + 流程类型定义 + Dispatch 契约 + 执行流程 + 核心禁止行为）。
+  agents/ub-leader.md 规定职责、状态和禁止行为。完整工程流程须一并读取 skills/ub-workflow/leader-stages.md 中的参数、模式和调度契约。
   本目录存放 agent 执行时按需读取的协议文档和调用的脚本。
 ---
 
@@ -27,7 +27,7 @@ description: |
 
 # ub-workflow skill 目录 — 工具包索引
 
-> ub-leader 是 primary agent。agents/ub-leader.md 定义其行为契约（身份、参数、dispatch 契约、执行流程、禁止行为）；本目录的协议文档定义其执行方法（路由分析步骤、门禁规则、dispatch 构造、closeout 步骤）。
+> 入口角色为 `agents/ub-leader.md`。完整工程流程在路由前一并加载 `skills/ub-workflow/leader-stages.md`。按其中的入口条件和执行顺序加载本目录的阶段协议。
 
 ## 协议文档（agent 执行时按需读取）
 

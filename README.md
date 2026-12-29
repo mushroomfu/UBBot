@@ -2,7 +2,7 @@
 
 UBBot for UnifiedBus design and development
 
-[集成测试与七端测评记录](docs/testing/README.md) · [贡献指南](CONTRIBUTING.md) · [许可说明](LICENSES/README.md)
+[预览版工作流更新](docs/releases/preview-workflows.md) · [W01 七端验收](docs/testing/w01.md) · [集成测试与七端测评记录](docs/testing/README.md) · [贡献指南](CONTRIBUTING.md) · [许可说明](LICENSES/README.md)
 
 本仓保留 [mushroomfu/UBBot 的初始 MIT 声明](LICENSES/MIT-mushroomfu.txt)。导入的 UBBot 源码沿用[原项目许可证](LICENSE)及各组件已有的许可声明。
 

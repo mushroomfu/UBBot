@@ -48,10 +48,10 @@
 | 只设计 | `--stage design` 或用户说"只设计/只做方案/不写代码" | `[requirement+design, design-gate]` |
 | 完整开发 dev 模式 | 默认（`--mode dev`）；新增/修改/修复功能 + 需求描述 | `[requirement+design, design-gate, develop(patch+pre-review+compile+compile-fix), test, review, closeout]` |
 | 完整开发 full 模式 | `--mode full` + `--deploy` | `[requirement+design, design-gate, develop(patch+pre-review+compile+compile-fix), test, review, verify, closeout]` |
-| 单阶段直通 | `--stage test/review/verify` + `--change-id <id>` | `[核验前置产物 → 目标阶段]`（断点续跑/局部重跑：核验 workspace 前置产物后只跑该阶段，跑完即停不自动推进；仅限有独立 subagent 的阶段 test→ub-ut / review→ub-review / verify→ub-verify；核验标准见 agents/ub-leader.md Dispatch 契约"前置检查"列 + closeout-checklist.md 产物表） |
+| 单阶段直通 | `--stage test/review/verify` + `--change-id <id>` | `[核验前置产物 → 目标阶段]`（断点续跑/局部重跑：核验 workspace 前置产物后只跑该阶段，跑完即停不自动推进；仅限有独立 subagent 的阶段 test→ub-ut / review→ub-review / verify→ub-verify；核验标准见 skills/ub-workflow/leader-stages.md Dispatch 契约"前置检查"列 + closeout-checklist.md 产物表） |
 | 探索 | `--mode explore` | `[explore]`（只产 exploration_notes.md） |
 
-> test/review/verify 作为独立入口时必须绑定 `--change-id` 并通过前置产物核验（单阶段直通，见 agents/ub-leader.md --stage 语义）；未核验前置产物不得执行。compile/patch 是 develop 内部子步骤，不提供直通（单独编译验证直接运行 ub-compile 脚本）。
+> test/review/verify 作为独立入口时必须绑定 `--change-id` 并通过前置产物核验（单阶段直通，见 skills/ub-workflow/leader-stages.md --stage 语义）；未核验前置产物不得执行。compile/patch 是 develop 内部子步骤，不提供直通（单独编译验证直接运行 ub-compile 脚本）。
 
 上表的 test 是 post-dev / regression。下游读取 profile 后，若声明 pre-dev，必须在 design-gate 与 develop 之间插入能力检查、真实 baseline 测试和 red-ok；能力不足时阻断，不得把测试延后冒充 RED。`--ut` 在部署成功后由 Leader 另派 ub-ut 执行已启用的 ut-exec，并核验新回执。
 
@@ -146,5 +146,5 @@ develop 阶段语义涵盖 implement + patch generate + pre-review + compile + c
 - patch/pre-review/compile/compile-fix 无需独立 dispatch，compile 子步骤在 ub-develop subagent 内部闭环
 
 > 方括号 `[...]` 为可选步骤，由 invocation flag 或 `_manifest.execution_policy` 启用：
-> - `[pre-dev test RED]`：TDD 模式，design-gate 后、develop 前先写失败测试（`ub-ut --timing pre-dev`）。由 `_manifest.execution_policy.test_timing` 包含 `pre-dev` 时启用。pre-dev 调用**不要求 develop 产物**（无 patch/compile_report），runner 以 --baseline 模式测基线源码；评估采用 RED 特例（编译过 + 用例失败 = RED 达成，不进 Fix Loop），见 ub-ut SKILL.md。**leader 调度前置与 red-ok 判定见 agents/ub-leader.md Dispatch 契约 test（pre-dev RED）行与 workflow-gates.md red-ok 门禁（timing 分支以该两处为准）**
+> - `[pre-dev test RED]`：TDD 模式，design-gate 后、develop 前先写失败测试（`ub-ut --timing pre-dev`）。由 `_manifest.execution_policy.test_timing` 包含 `pre-dev` 时启用。pre-dev 调用**不要求 develop 产物**（无 patch/compile_report），runner 以 --baseline 模式测基线源码；评估采用 RED 特例（编译过 + 用例失败 = RED 达成，不进 Fix Loop），见 ub-ut SKILL.md。**leader 调度前置与 red-ok 判定见 skills/ub-workflow/leader-stages.md Dispatch 契约 test（pre-dev RED）行与 workflow-gates.md red-ok 门禁（timing 分支以该两处为准）**
 > - `[regression]`：全量回归测试，test 后、review 前（`ub-ut --timing regression`）。由 `_manifest.execution_policy.test_timing` 包含 `regression` 时启用

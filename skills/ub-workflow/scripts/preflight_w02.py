@@ -25,7 +25,7 @@ def _relative(name):
                     and not PureWindowsPath(part).is_reserved() for part in name.split("/")))
 
 
-def _read(root, name):
+def _read(root, name, *, raw=False):
     """Bound reads to regular files under the public workspace, without links."""
     if not _relative(name):
         raise ValueError
@@ -53,7 +53,8 @@ def _read(root, name):
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 4 * 1024 * 1024:
             raise ValueError
         with os.fdopen(fd, "rb", closefd=False) as stream:
-            return stream.read(info.st_size).decode("utf-8-sig")
+            content = stream.read(info.st_size)
+            return content if raw else content.decode("utf-8-sig")
     finally:
         if fd is not None:
             os.close(fd)
@@ -82,7 +83,7 @@ def _metadata(root, warn):
 _HEADER = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
-def _hunks(diff):
+def _hunks(diff, *, literal=False):
     """Index old deletion lines and new context/addition lines separately."""
     result = {}
     lines = iter(diff.splitlines())
@@ -110,7 +111,7 @@ def _hunks(diff):
                 if not body or body[0] not in "+- ":
                     return {}
                 sign = body[0]
-                entries.append((sign, a if sign == "-" else b, body[1:].strip()))
+                entries.append((sign, a if sign == "-" else b, body[1:] if literal else body[1:].strip()))
                 a += sign != "+"
                 b += sign != "-"
                 if a > old_end or b > new_end:
@@ -213,7 +214,8 @@ _SAMPLE = r"样例|示例|举例|例如|代入|算例|取值|sample|example|e\.g
 _CONTROL = (r"不变|不受|无影响|(?<!不)一致|(?<!不)相同|等价|未变|无差|无偏|不触发|正常|差为零|"
             r"unaffected|unchanged|same\b|equivalent|identical|no (?:change|difference|effect)|not affected")
 _COVER = r"覆盖|补测|测试|回归|验证|核验|用例|复测|校验|校对|test|verify|check|cover|exercise|regression|validate"
-_PAGE = r"页号|页帧|页索引|页偏移|转页|按页|pfn|page (?:number|index|frame|offset)|page_shift|>>"
+_PAGE_TERMS = r"页号|页帧|页索引|页偏移|转页|按页|pfn|page (?:number|index|frame|offset)|page_shift"
+_PAGE = _PAGE_TERMS + r"|>>"
 _ALIGN = r"对齐|整除|低位|页内|余数|align|divisible|remainder|low bits|modulo|%"
 _BYTE = r"字节|bytes?|\d\s*(?:[kmgt]i?)?b(?![a-z])"
 _NUM = r"(?:0x[0-9a-f]{1,16}|\d{1,18})"
@@ -279,9 +281,9 @@ def _domains(trigger, text, anchor, path, warn):
         warn(path, "example", "未见独立代入的具体标识符算例。")
     boundaries = {_integer(item) for item in re.findall(example, text)}
     if 0 not in boundaries and not re.search(r"(?<!非)零值|零号|为零|(?<!non)(?<!non-)(?<!non )\bzero\b", text):
-        warn(path, "zero", "未见合法范围下零值的单独核对。")
+        warn(path, "zero", "请单独核对零值是否有效。在主触发条件中保留一个具体失败输入，边界核算如需说明，另用一句交代。")
     if 1 not in boundaries and not re.search(r"首个正|最小正|第一个正|first positive|smallest positive", text):
-        warn(path, "first_positive", "未见首个合法正值的单独核对。")
+        warn(path, "first_positive", "单独复算首个合法正值，区分单位转换前后的结果。不要把额外的对照代入同一触发条件。")
     identifiers = set(re.findall(r"(?<![a-z0-9_])[a-z][a-z0-9_]*_id(?![a-z0-9_])", anchor))
     cited = set(re.findall(r"(?<![a-z0-9_])[a-z][a-z0-9_]*_id(?![a-z0-9_])", scope))
     if identifiers and cited and identifiers.isdisjoint(cited):
@@ -618,6 +620,12 @@ def _coverage_recheck(workspace, patches, findings, cache, warn):
 
 
 
+def _named_profiles(profiles, key, text):
+    # C identifiers can touch Chinese prose without intervening spaces.
+    return [p for p in profiles if isinstance(p, dict) and _text(p.get(key))
+            and re.search(r"(?<!\w)" + re.escape(p[key]) + r"(?!\w)", text, re.I | re.ASCII)]
+
+
 def _profile_examples(workspace, row, path, warn):
     """Warn about ambiguous examples, using the staged public configuration only."""
     try:
@@ -627,13 +635,16 @@ def _profile_examples(workspace, row, path, warn):
         return
     if not isinstance(profiles, list):
         return
+    context = " ".join(row[k] for k in ("trigger_condition", "rationale", "impact", "code_anchor"))
+    if not (re.search(r"\b(?:(?:ctp_)?(?:req|resp)_vl|request vl|response vl|cdma_cfg_ctp_vl|ctrlq_vl_bitmap|qos_vl_profiles)\b", context, re.I | re.ASCII)
+            or _named_profiles(profiles, "profile_id", context)):
+        return
     trigger = row["trigger_condition"].lower()
     impact = row["impact"].lower()
     _profile_consequence(row, path, warn)
     _review_lane_scopes(row,profiles,path,warn)
     _check_consumer_bounds(row,profiles,path,warn)
-    named = [p for p in profiles if isinstance(p, dict) and isinstance(p.get("profile_id"), str)
-             and re.search(r"\b"+re.escape(p["profile_id"].lower())+r"\b", trigger)]
+    named = _named_profiles(profiles, "profile_id", trigger)
     if len(named)==1 and re.search(r"\b(?:req_vl|resp_vl)\b",trigger,re.I):
         if not re.search(r"\b(?:mask|bitmap|ctrlq_vl_bitmap)\b",trigger,re.I):
             warn(path+".trigger_condition","input_state","Identify the source state that selects the example, including any mask supplied by the profile. Do not use the loaded result as the configured value.")
@@ -650,7 +661,7 @@ def _profile_examples(workspace, row, path, warn):
             warn(path+".trigger_condition","check_readback",
                  "Trace the selected table element independently from the configured request and response lanes.")
     for field in ("req_vl", "resp_vl", "ctrlq_vl_bitmap"):
-        literals = re.findall(r"\b"+field+r"\s*=\s*(0x[0-9a-f]{1,16}|[0-9]{1,16})\b", trigger)
+        literals = re.findall(r"\b"+field+r"\s*=\s*(0x[0-9a-f]{1,16}|[0-9]{1,16})\b", trigger, re.ASCII)
         try:
             expected = int(str(profile[field]), 0)
             mismatch = any(int(x, 0) != expected for x in literals)
@@ -672,7 +683,7 @@ def _profile_examples(workspace, row, path, warn):
 
 def _profile_consequence(row,path,warn):
     trigger=row["trigger_condition"];reason=row["rationale"];effect=row["impact"]
-    if not re.search(r"\b(?:req_vl|resp_vl|ctp_req_vl|request vl|response vl)\b",trigger+" "+reason,re.I):
+    if not re.search(r"\b(?:req_vl|resp_vl|ctp_req_vl|request vl|response vl)\b",trigger+" "+reason,re.I | re.ASCII):
         return
     if not re.search(r"(?:\b(?:index|sl_idx|slot)\s*(?:=|is)?\s*\d+|\b(?:ctp_)?(?:req|resp)_vl\s*\[\d+\])",trigger+" "+effect,re.I):
         warn(path+".impact","index_witness","Trace one in-scope input into a specific table position. Check the array length and compare the real element loaded with the configured input.")
@@ -794,7 +805,7 @@ def _review_lane_scopes(row,profiles,path,warn):
                         break
     effect=row['impact']
     if not re.search(r'\b(?:wrong|incorrect|mismatch|misconfig\w*|mix\w*|conflict|invalid)\b|错误|误用|混用|错配|冲突',effect,re.I):
-        note('impact','explicit_effect','从调用者视角解释该值具体导致何种影响。若存在错配，明确写出期望值、实际值及方向。')
+        note('impact','explicit_effect','核对调用者已证实的直接影响。比较同一输入的行为。如果一边拒绝访问，就没有该次读取的数值。配置中的合法值不能代替实际返回。')
     if len(set(re.findall(pattern,(' '.join(row[k]for k in ('rationale','impact'))).lower())))>1:
         note('rationale','isolate_control','每个配置单独说明来源、索引和结果。仅对照没有差异时，应限定否定结论的作用范围。')
 
@@ -822,13 +833,151 @@ def _check_consumer_bounds(row, profiles, path, warn):
         if re.search(r'expected (?:request vl|req_vl)|should (?:return|read) \d+|预期请求|应读取|应返回\s*\d',a):
             warn(path+'.impact','rejected_slot_value','该基线索引超出有效映射数。拒绝访问与读取配置值是不同结果，不能把合法槽位的值当作被拒绝访问的返回值。')
         if not re.search('einval|reject|拒绝',a):
-            warn(path+'.impact','baseline_decision','请在同一索引核对基线是否接受访问及真实返回结果。')
+            warn(path+'.impact','baseline_decision','核对同一索引的基线分支。若已说明边界和行为，保留原有证据。不要由合法配置值推断这次访问一定成功。')
+        # An absent baseline slot is not an old value. Keep the configured
+        # lane separate from what that specific access could have returned.
+        rejected = r'(?:-einval\b|reject(?:ed|s|ion)?\b|out of (?:range|bounds)|拒绝|越界)'
+        prior = r'(?:\b(?:base|baseline|old|original|previous(?:ly)?|before|prior)\b|基线|旧版|原数组|原版本)'
+        old_result = re.search(prior+r'[^;。；]{0,108}'+rejected+'|'+rejected+r'[^;。；]{0,54}'+prior,a)
+        if i < len(raw) and not old_result:
+            contrast = re.search(r'\b(?:instead of|rather than|versus|vs\.?)\s+(?:the\s+)?'
+                                 r'(?:expected\s+)?(?:request\s+)?(?:vl\s*)?(\d{1,4})\b'
+                                 r'|(?:而非|而不是|对比原值)\s*(\d{1,4})\b',a)
+            if contrast and int(contrast[1] or contrast[2]) in mapped:
+                warn(path+'.impact','absent_slot_comparison',
+                     '请区分映射表中的配置值和同一索引读取的实际返回值。基线没有该槽位时，先说明边界判断，避免把其他槽位写成旧读数。')
     if i<len(raw) and any(int(v)!=raw[i]for v in re.findall(r'cfg->req_vl\s*=\s*(\d{1,4})\b',a)):
         warn(path+'.impact','selected_value','消费值和所述位图按位枚举的该索引不一致。先核实当前配置、数组和索引。')
     if re.search(r'\b(?:programs|programmed|invoked|called|calls|passes \d+ to)\b|下发|调用|硬件',a)and not re.search(r'only if|depends on|assuming|provided that|仅当|若|取决于|前提|条件成立',a):
-        warn(path+'.impact','consumer_postcondition','读取与后续调用要分开验证。调用前若还有条件，逐项验证所有参数和独立数组来源。未知值不能推断为指定值，未证实的后果只做条件陈述。')
+        warn(path+'.impact','consumer_postcondition','先核对已证明的读取或赋值。只有声称后续调用确实发生时，才需要证明所有调用前提。独立参数未知时，不推断具体实参或调用结果。')
     if 'ctp_req_vl'in r and 'bitmap' in r and not re.search(r'\b(?:raw bitmap|vl_bitmap|response vl|resp_vl|ubase_ctrlq_query_vl)\b|响应|位图',r):
         warn(path+'.rationale','producer_provenance','独立写明位图来源、映射来源和新旧状态，不要省略改变发生在哪一步。')
+
+
+def _page_quantity_mismatches(text, page, hardware):
+    """Compare only exact, literal macro values to one selected public configuration."""
+    if type(page) is not int or page <= 0 or page & (page - 1):
+        return []
+    units = {"PAGE_SHIFT": page.bit_length() - 1, "PAGE_SIZE": page}
+    if type(hardware) is int and hardware > 0:
+        units["hardware_page_size_bytes"] = hardware
+    names = "|".join(units)
+    literal = re.compile(r"(?<![\w.])(" + names + r")\s*(?:==?|:)\s*"
+                         r"(0[xX][0-9A-Fa-f]{1,12}|0|[1-9][0-9]{0,12})(?!\w|\.\d|\s*(?:[+*/<>-]|[kKmMgG]i?[Bb]))")
+    return sorted({k for k, v in literal.findall(text)
+                   if int(v, 16 if v.lower().startswith("0x") else 10) != units[k]})
+
+
+def _page_steps(old, new, page):
+    """All possible shifts in page number for equal unknown base residues.
+
+    Given offset x, floor((base+x)/page) changes at the residue (-x) % page.
+    Compare both independent steps at every such breakpoint.
+    """
+    if any(type(v) is not int or v < 0 or v >= 2**64 for v in (old,new,page)):
+        raise ValueError("bounded unsigned quantities expected")
+    if not page or page & (page-1):
+        raise ValueError("page size must be a power of two")
+    return {((base+new)//page - (base+old)//page)
+            for base in (0, (-old)%page, (-new)%page)}
+
+
+def _scoped_quantities(row, name, profiles, page, hardware, path, warn):
+    """A public profile does not fix a base address or justify switching units."""
+    if any(type(v) is not int or v <= 0 or v >= 2**32 or v & (v-1) for v in (page,hardware)):
+        return
+    aliases = [p.get("config_id") for p in profiles if isinstance(p,dict)]
+    if not aliases or not all(isinstance(s,str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}",s) for s in aliases):
+        return
+    if len(set(s.casefold() for s in aliases)) != len(aliases) or name not in aliases:
+        return
+    text = {k:row.get(k) for k in ("trigger_condition","rationale","impact")}
+    if not all(type(s) is str and len(s) <= 4000 for s in text.values()):
+        return
+    named = re.compile(r'(?<![\w.])(?:'+'|'.join(re.escape(s)for s in aliases)+r')(?!\w)',re.I)
+    for field in ("rationale","impact"):
+        # Check explicit literals only when the same clause names exactly one profile.
+        for clause in re.split(r"[。；;\n]|(?<=[.!?])\s+",text[field]):
+            labels = {m.casefold() for m in named.findall(clause)}
+            if not labels or len(labels)!=1 or re.search(r"\b(?:not|never|if|would|instead of|incorrect)\b|并非|不等于|假如|错误",clause,re.I):
+                continue
+            target = next(p for p in profiles if isinstance(p,dict) and
+                          str(p.get("config_id")).casefold() in labels)
+            if _page_quantity_mismatches(clause,target.get("kernel_page_size_bytes"),hardware):
+                warn(path+"."+field,"literal_profile_conflict",
+                     "本句的显式数值与同句指定的配置不一致。请将当前算例和对照分开，逐个核实页字节数、移位位数和硬件步长。")
+                break
+    effect=text["impact"]
+    description=text["rationale"]+" "+effect
+    if not re.search(r"(?i)\bpfn[s]?\b|page frame|页帧|页号|>>\s*PAGE_SHIFT",description):
+        return
+    _index_conversion_scope(row, name, page, hardware, path, warn)
+    # Read only labelled byte *offsets* provided by the author. A new address,
+    # a delta or an expression with unknown operands is not an offset.
+    form=re.compile(r"(?<!\w)(old|original|new|patched|旧|原始|新)\s*(?:byte\s+)?(?:offset|字节偏移|偏移量)"
+                    r"\s*(?:=|:|：|为|\bis\b)\s*(\d{1,16})\s*(?:bytes?\b|B\b|字节)(?!\s*[-+*/])", re.I)
+    claim=re.compile(r"(?i)(?:\bPFN\s+(?:delta|change)\b|页号差|页帧差)\s*(?:=|为|:|：|\bis\b)\s*([+-]?\d{1,16})(?!\w|\.\d|\s*[-+*/])")
+    single = {s.casefold() for s in named.findall(" ".join(text.values()))}=={name.casefold()}
+    markers = form.findall(description);diffs=claim.findall(effect)
+    if (not single or len(markers)!=2 or len(diffs)!=1
+            or re.search(r"\b(?:not|never|may|might|if|assuming|unless|either|or|could)\b|并非|可能|若|假设|或者|取决于|不等于",description,re.I)):
+        return
+    offsets = {k.lower() in {"new","patched","新"}:int(v)for k,v in markers}
+    if len(offsets)!=2:
+        return
+    shifts=_page_steps(offsets[False],offsets[True],page)
+    if int(diffs[0]) not in shifts:
+        warn(path+".impact","page_step_conflict",
+             "给出的两个字节偏移与页号差无法在同一基址下同时成立。核对差值方向、换算单位和实际消费的页规格。")
+    elif len(shifts)>1 and not re.search(r"(?i)align|residue|remainder|low bits|对齐|余数|低位|页内",description):
+        warn(path+".impact","unbound_page_step",
+             "所报的固定页号差依赖基址页内余量。请分别换算原、新地址，并注明支撑该结论的基址条件。")
+
+
+def _precondition_review(row,path,warn):
+    """Keep unknown initialization state separate from values established by earlier writes."""
+    trigger=row.get("trigger_condition")
+    if not isinstance(trigger,str) or len(trigger)>1500:
+        return
+    if (re.search(r"(?i)\b(?:zero[- ]initiali[sz]ed|fresh(?:ly)?|initially|just allocated|newly allocated)\b|全新|清零后|初始值",trigger)
+            and re.search(r"(?i)\b(?:[A-Za-z_]\w*(?:count|size|num|cnt|length|bitmap)|count|size|length|bitmap)"
+                          r"\s*(?:==?|\bis\b|为)\s*(?:0x0+|0|zero|零)(?!\w)",trigger)
+            and not re.search(r"(?i)\b(?:assuming|if|provided|unless|after|before the first write)\b|假如|假设|若|前提|首次写入前",trigger)):
+        warn(path+".trigger_condition","initial_state_at_use",
+             "请沿调用顺序核对对象创建后到实际读取前的所有赋值。分配时的初始值未必是被审查函数的入参。若是条件假设，说明它何时可达。")
+
+
+def _index_conversion_scope(row, name, page, hardware, path, warn):
+    """Check an explicit same-index stride substitution without deriving a caller verdict."""
+    anchor=row.get("code_anchor","")
+    if not isinstance(anchor,str) or len(anchor)>512 or page==hardware:
+        return
+    if not re.search(r"(?<!\w)"+re.escape(name)+r"(?!\w)",row["trigger_condition"],re.I):
+        return
+    ref=r"[A-Za-z_]\w{0,48}(?:(?:->|\.)[A-Za-z_]\w{0,48})?"
+    expr=re.fullmatch(r"\s*(?:("+ref+r")\s*\*\s*PAGE_SIZE|PAGE_SIZE\s*\*\s*("+ref+r"))\s*;?\s*",anchor)
+    if not expr:
+        return
+    key=re.escape(expr[1] or expr[2])
+    vals=re.findall(r"(?<![\w.>])"+key+r"\s*(?:==?|为|\bis\b)\s*([1-9]\d{0,8})(?!\w|\.\d|\s*[-+*/])",row["trigger_condition"])
+    if len(set(vals))!=1:
+        return
+    hardware_token=r"\b(?:[A-Z_][A-Z_0-9]{0,55}_)?HW_PAGE_SIZE\b"
+    source=row["rationale"].replace(chr(96),"")
+    if not re.search(r"(?<![\w.>])"+key+r"\s*\*\s*"+hardware_token+"|"+hardware_token+r"\s*\*\s*"+key+r"(?!\w)",source):
+        return
+    if not re.search(r"\bold\b|\boriginal\b|\bprevious\b|基线|原始|原式|原值|修改前|旧",source,re.I):
+        return
+    combined=source+" "+row["impact"]
+    if not re.search(r"\bPFNs?\b|\bpage frame\b|>>\s*PAGE_SHIFT|页号|页帧",combined,re.I):
+        return
+    idx=int(vals[0])
+    if len(_page_steps(hardware*idx,page*idx,page))<2:
+        return
+    explicit=r"(?:low bits|page residue|low[- ]order bits|base (?:is |assumed )?(?:page[- ]?)?aligned|depending on (?:the )?(?:alignment|base)|page[- ]aligned base|基址.{0,8}(?:低位|余数|对齐)|页内偏移)"
+    if not re.search(explicit,combined,re.I) and not re.search(r">>\s*PAGE_SHIFT.{0,255}>>\s*PAGE_SHIFT",combined,re.S):
+        warn(path+".impact","frame_case_split",
+             "用同一基址比较两个表达式。分别转换完整地址并检查页内余量跨边界的情形。字节位移与页号差的计量单位不同。若已给出充分条件，保留该条件和原算例。")
 
 
 def _review_scenarios(workspace, findings, warn):
@@ -855,20 +1004,28 @@ def _review_scenarios(workspace, findings, warn):
         why = finding["rationale"]
         effect = finding["impact"]
         fields = " ".join((trigger, why, effect))
-        if isinstance(profiles, list) and values.get("hardware_page_size_bytes"):
-            selected = [q for q in profiles if isinstance(q, dict)
-                        and isinstance(q.get("config_id"), str) and q["config_id"]
-                        and re.search(r"\b"+re.escape(q["config_id"])+r"\b", trigger, re.I)]
+        _precondition_review(finding,path,warn)
+        anchor = finding.get("code_anchor")
+        page_context = fields + " " + (anchor if isinstance(anchor, str) else "")
+        if (isinstance(profiles, list) and values.get("hardware_page_size_bytes")
+                and (re.search(_PAGE_TERMS + r"|页大小|页尺寸|\b(?:page[ _]size|kernel_page_size_bytes|hardware_page_size_bytes)\b", page_context, re.I | re.ASCII)
+                     or _named_profiles(profiles, "config_id", page_context))):
+            selected = _named_profiles(profiles, "config_id", trigger)
             if len(selected) != 1:
                 warn(path+".trigger_condition", "page_profile_scope",
                      "Name one host configuration for the failing example. Put any independent control in a separate sentence.")
             else:
                 page = selected[0].get("kernel_page_size_bytes")
-                for s in re.findall(r"(?<!\w)(?:kernel_page_size_bytes|page_size)\s*=\s*(\d{1,12})\b", trigger, re.I):
+                _scoped_quantities(finding,selected[0]["config_id"],profiles,page,values.get("hardware_page_size_bytes"),path,warn)
+                conflict = _page_quantity_mismatches(trigger, page, values.get("hardware_page_size_bytes"))
+                for s in re.findall(r"(?<!\w)(?:kernel_page_size_bytes|page_size)\s*=\s*(\d{1,12})\b", trigger, re.I|re.ASCII):
                     if type(page) is int and int(s) != page:
-                        warn(path+".trigger_condition", "page_profile_value",
-                             "The host page size in this example differs from its configuration. Check host and hardware units separately.")
+                        if "PAGE_SIZE" not in conflict:
+                            conflict.append("host page size")
                         break
+                if conflict:
+                    warn(path+".trigger_condition", "page_profile_value",
+                         "Review " + ", ".join(conflict) + " for this configuration. Distinguish log2 shifts, host page bytes, device stride and the final consumer unit.")
             if re.search(r"\b(?:pfn|page frame number)\b", fields, re.I) and re.search(
                     r"\b(?:pfn|page frame number)\b\s*(?:is|=|by|为|偏移)\s*[-+]?\d+\s*(?:bytes?|字节)\b",
                     fields, re.I):

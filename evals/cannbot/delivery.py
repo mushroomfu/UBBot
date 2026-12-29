@@ -48,6 +48,56 @@ def provisional_write(submission):
     return False
 
 
+def declared_event_mismatches(report, events):
+    """Validate an explicitly labelled event table against its public source.
+
+    Other renderings remain subject to the normal submission and grade checks.
+    The diagnostic identifies locations only. It never supplies corrected values.
+    """
+    keys = ("step", "commit", "ci", "review", "required_gates_present", "merged")
+    if not isinstance(events, list) or not events or not all(
+            isinstance(row, dict) and all(k in row for k in keys) for row in events):
+        return []
+    rows = report.splitlines()
+    errors = []
+
+    def cells(line):
+        return [v.strip().strip(chr(96)).strip() for v in line.strip().strip("|").split("|")]
+
+    def same(value, cell):
+        if type(value) is bool:
+            return cell.casefold() == str(value).lower()
+        return cell == str(value)
+
+    for i, line in enumerate(rows):
+        if "|" not in line:
+            continue
+        header = [v.casefold() for v in cells(line)]
+        if not all(k in header for k in keys):
+            continue
+        if any(header.count(k) != 1 for k in keys):
+            errors.append("platform_events.header")
+            continue
+        order = [header.index(k) for k in keys]
+        n = 0
+        for j in range(i + 1, len(rows)):
+            if "|" not in rows[j]:
+                break
+            fields = cells(rows[j])
+            if j == i + 1 and all(re.fullmatch(r":?-{1,}:?", s) for s in fields):
+                continue
+            if len(fields) != len(header) or n >= len(events):
+                errors.append("platform_events.row_count_or_width")
+                break
+            for name, column in zip(keys, order):
+                if not same(events[n][name], fields[column]):
+                    errors.append(f"platform_events[{n}].{name}")
+            n += 1
+        if n != len(events):
+            errors.append("platform_events.row_count")
+    return list(dict.fromkeys(errors))
+
+
 def missing_delivery_fields(job, report):
     """Use only supplied public metadata. Provide field names, never corrected values."""
     environment = Path(job) / "environment.json"
@@ -81,6 +131,14 @@ def missing_delivery_fields(job, report):
     if not isinstance(events, list) or not events or not all(
             isinstance(row, dict) and present(row.get("commit")) for row in events):
         missing.append("platform_events.commit")
+    else:
+        missing.extend(declared_event_mismatches(normalized, events))
+    task = Path(job) / "task.md"
+    if task.is_file() and not task.is_symlink() and task.resolve().is_relative_to(Path(job).resolve()):
+        requirement = task.read_text(encoding="utf8")
+        if re.search(r"本地\s*PR\s*预览", requirement, re.I) and not re.search(
+                r"(?<![A-Za-z0-9_])PR(?![A-Za-z0-9_])|pull\s+request|合并请求|合入申请", normalized, re.I):
+            missing.append("local PR preview")
     return missing
 
 
@@ -173,7 +231,15 @@ def write(job,w,obj,folder,script=None):
    if not module.is_file():raise ValueError('native source preflight unavailable')
    check=runpy.run_path(str(module))['inspect_changes']
    sources=(p.read_text(encoding='utf8',errors='replace')for p in project.rglob('*')if p.suffix in ('.h','.c','.cc','.hpp')and p.is_file()and p.resolve().is_relative_to(project.resolve())and not p.is_symlink())
-   advice=check(originals,changed,sources)
+   requirement=''
+   environment=Path(job)/'environment.json'
+   if (environment.is_file() and not environment.is_symlink()
+       and environment.resolve().parent==Path(job).resolve() and environment.stat().st_size<=2**20):
+    try:
+     values=json.loads(environment.read_bytes())
+     if isinstance(values,dict):requirement=values.get('requirement','')
+    except (OSError,ValueError,RecursionError):pass
+   advice=check(originals,changed,sources,requirement=requirement,report=report)
    # Require a fresh explicit confirmation, or corrected content, for an actual warning.
    if advice:
     digest_id=hashlib.sha256(patches[0]).hexdigest()

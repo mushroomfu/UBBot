@@ -1,7 +1,7 @@
 # Dispatch Protocol
 
 > ub-leader 的 dispatch 生命周期协议：参数预收集 → prompt 构造 → 契约值查表 → resume 与回退路由 → 返回判断。
-> 对应 agents/ub-leader.md 执行流程 step 2 的动作序列；门禁判定规则见 workflow-gates.md。
+> 对应 skills/ub-workflow/leader-stages.md 执行流程 step 2 的动作序列；门禁判定规则见 workflow-gates.md。
 > 交互规则按 subagent 分类适用（见下表）。
 
 ## subagent 交互分类
@@ -49,7 +49,7 @@ dispatch prompt 包含以下 9 项，不多不少：
 4. **用户原始需求原文**（仅 ub-design 第一次 dispatch；不做有损改写，不做需求摘要，不做约束提取）
 5. **执行指令**：`请执行当前阶段的工作`（中性指令，不引用 skill 名、不引用 agent 描述内容、不指示 subagent 按什么执行）
 6. **write_set**：允许修改的路径范围，用 workspace 变量表达（如 design 阶段 `<{workspace}>/**（仅设计产物，不得修改源码）`；develop 阶段 `manifest.code_roots + <{workspace}>/**`）。subagent 不得越界写入。
-7. **required_artifacts**：本阶段预期产物列表（从 agents/ub-leader.md Dispatch 契约"产物检查"列提取）
+7. **required_artifacts**：本阶段预期产物列表（从 skills/ub-workflow/leader-stages.md Dispatch 契约"产物检查"列提取）
 8. **acceptance**：简明验收标准（如 design 阶段"详细设计文档存在且含 delta spec"；develop 阶段"implementation_notes.md 存在且 git diff 在 source-tree 仓库内且在 code_roots 范围内"）
 9. **retry_budget**：本阶段最大 dispatch 轮次（默认 1；ub-design 为 3：第1次 + resume + 条件第3次）
 
@@ -138,7 +138,7 @@ leader 不依赖 subagent 自报的 status 字段，而是：
 
 **对 edit: deny subagent（ub-review / ub-verify），检查次序是硬性的（R6-1）**：subagent 返回后**第一时间**执行第 3 条的后快照 capture + compare（源码完整性 L3 校验）；**只有 compare exit 0** 才允许按第 1 条落盘 leader 产物（module_review_report.md 与终态事件）；compare 非 0 → 本轮判定无效，**严禁落盘报告与事件**，直接要求重派。先落盘后比对会在 workspace 位于 source-tree 内时让新生成的报告文件（不在精确排除清单中）成为新增 untracked 条目，把完全只读的 reviewer 误判为越界改码。
 
-1. **检查 artifacts**（L2 校验）：预期产物是否存在且内容完整（对照 agents/ub-leader.md 的 Dispatch 契约"产物检查"列）。edit: deny subagent（ub-review）的产物按责任分离落盘（**时序：先通过第 3 条 L3 快照比对 exit 0，之后才落盘**；compare 失败时严禁落盘）：leader 依返回的 report_body 持久化 module_review_report.md，依 knowledge_event 载荷调 knowledge_capture.py 代写终态事件
+1. **检查 artifacts**（L2 校验）：预期产物是否存在且内容完整（对照 skills/ub-workflow/leader-stages.md 的 Dispatch 契约"产物检查"列）。edit: deny subagent（ub-review）的产物按责任分离落盘（**时序：先通过第 3 条 L3 快照比对 exit 0，之后才落盘**；compare 失败时严禁落盘）：leader 依返回的 report_body 持久化 module_review_report.md，依 knowledge_event 载荷调 knowledge_capture.py 代写终态事件
 2. **阅读 summary**：subagent 返回的自然语言总结，理解执行结果
 3. **源码完整性校验**（L3 校验，在 source-tree 仓库内执行；路径取 dispatch 输入的环境事实，非工作流框架仓库）：
    - ub-develop（写码阶段）：git diff 变更是否在 code_roots 范围内

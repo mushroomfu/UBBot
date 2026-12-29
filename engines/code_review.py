@@ -84,6 +84,7 @@ def review_change(
     recheck_session_id: str | None = None,
     recheck_session_receipt: dict[str, Any] | None = None,
     reviewer_session_id: str = "w02-session-primary",
+    verified_payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute read-only W02 initial review (and optional on-demand W03 recheck)."""
     before_digest = _snapshot_tree_digest(target_dir)
@@ -304,6 +305,25 @@ def review_change(
                 },
             ))
 
+    extra = {}
+    if verified_payload is not None:
+        from engines.verified.service import execute, problem
+
+        request = verified_payload.get("request") if isinstance(verified_payload, dict) else None
+        basis = {"commit": source_commit, "patch_sha256": compute_patch_digest(patch_text)}
+        on_demand = isinstance(request, dict) and request.get("operation") in ("recheck", "observations")
+        if on_demand and not recheck_requested:
+            report = problem("code-review", "independent recheck must be requested")
+        elif (not isinstance(request, dict) or request.get("subject") != change_id
+              or request.get("basis") != basis):
+            report = problem("code-review", "change, source or patch mismatch", stale=True)
+        else:
+            report = execute("code-review", verified_payload)
+        # Quantitative evidence is separate from the independent reviewer session.
+        # Optional recheck never changes the validity of the initial static review.
+        extra["verified_facts"] = report
+        steps.extend({**step, "required": not on_demand} for step in report["steps"])
+
     repo_key = f"ub:{ub_module}" if ub_module else "project"
     return build_report(
         workflow_id="code-review",
@@ -318,5 +338,6 @@ def review_change(
             "ub_rules_loaded": ub_rules_loaded,
             "recheck_requested": recheck_requested,
             "recheck_result": recheck_output,
+            **extra,
         },
     )
