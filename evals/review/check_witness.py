@@ -11,8 +11,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from adapter import HERE, issue
-from witness import _verify_witness
+if __package__:
+    from .adapter import HERE, issue
+    from .witness import _verify_witness
+else:
+    from adapter import HERE, issue
+    from witness import _verify_witness
 
 
 PRODUCT = HERE.parents[1]
