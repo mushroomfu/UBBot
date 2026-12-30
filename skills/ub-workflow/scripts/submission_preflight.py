@@ -702,6 +702,22 @@ def _location_context(review, row, key, reason):
                      "Check whether the cited excerpt reaches the relevant branch and its returned value. Distinguish what the available implementation guarantees from the external evidence still missing.", "warning")
 
 
+def _review_warnings(check, source, workflow, data):
+    """Append advisory issues only, after the installed checks and receipt verification."""
+    try:
+        # The original checks have already loaded this release's verified package.
+        from engines.verified import review_feedback
+        if Path(review_feedback.__file__).resolve() != source / "engines/verified/review_feedback.py":
+            raise ImportError("different product")
+        notes = review_feedback.inspect(check.root, workflow, data)
+        for note in notes:
+            check.issue(note["path"], note["code"], note["message"], level="warning")
+    except Exception:
+        # Failure of this optional pass must never change readiness or mask earlier errors.
+        check.issue("$", "review_feedback_unavailable",
+                    "Additional review hints unavailable. Recheck the supplied evidence.", level="warning")
+
+
 def check_submission(workflow, raw, workspace):
     """Check only a model-authored proposal. Never edit it or compute a grade."""
     digest = hashlib.sha256(raw).hexdigest()
@@ -744,6 +760,8 @@ def check_submission(workflow, raw, workspace):
                 if workflow=="W03":
                     diagnostics=facts.receipt_check(check.root,check.load("fixture/existing_findings.json"),
                                                     check.load("session_receipt.json"),data,check.issue)
+            if workflow in ("W02", "W03"):
+                _review_warnings(check, source, workflow, data)
         except (ValueError, OSError, TypeError, KeyError, IndexError, RecursionError, AttributeError, OverflowError, ImportError):
             check.issue("$", "input", "Check public inputs, field types and availability of actual tool receipts.")
     errors = sum(i["level"] == "error" for i in check.issues)

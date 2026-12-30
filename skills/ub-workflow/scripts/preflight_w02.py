@@ -256,6 +256,44 @@ def _arithmetic(text, path, warn):
             break
 
 
+def _explicit_id_interval(trigger):
+    """Recognize a stated, non-descending example domain, never infer its bounds."""
+    rule = (r"(?:(?:the|valid|allowed|permitted|legal)\s+){0,2}"
+            r"(?:ids|indices|identifiers|slots|[a-z][a-z0-9_]*_ids)\s+"
+            r"(?:are|range from|run from)\s+([0-9]{1,18})\s+(?:through|to)\s+([0-9]{1,18})"
+            r"(?: inclusive)?[.]?")
+    if re.search(r"\b(?:control|counterexample|instead|negative case)\b|对照|作为反例",trigger):
+        return False
+    for part in re.split(r"[。；;，,\n]|\.\s+", trigger):
+        value = re.fullmatch(rule,part.strip())
+        if value and int(value[1])<=int(value[2]):
+            return True
+    return False
+
+
+def _explicit_comparison(text):
+    """Recognize a local two-version result under a concrete control.
+
+    This is a presence check only. Both the stated arithmetic and all other
+    conditions remain subject to the independent checks in _numerical.
+    """
+    context = re.compile(r"^(?:on|for|with|under|when)\s+(?:the )?(?:[a-z_][a-z0-9_]*\s*=\s*)?"
+                         r"[a-z0-9_]+(?:,\s*[a-z_][a-z0-9_]*\s*=\s*\d{1,18}(?: bytes?| bits?)?)?$")
+    equality = re.compile(r"^(?:both (?:versions|revisions|implementations)|the (?:old and new|new and old) versions) "
+                          r"(?:produce|return|yield|add|store|compute) (?:the (?:same )?)?"
+                          r"(?=[^.;\n]{0,96}\d)[a-z0-9_() \t+*<>/\-]{1,100}$")
+    for field in text.splitlines():
+        clauses = re.split(r"\.\s+|[；;]",field.strip().removesuffix("."))
+        for a,b in zip(clauses,clauses[1:]):
+            if not context.fullmatch(a.strip()) or not re.search(r"\d",a):
+                continue
+            result = b.strip()
+            if (equality.fullmatch(result) and re.search(r"(?<![a-z_0-9])\d",result) and not re.search(
+                    r"\b(?:and|but|not|only|never|except|instead|or|neither|unless|different|respectively|otherwise|separate|varied|differing|distinct|various|if)\b",result)):
+                return True
+    return False
+
+
 def _domains(trigger, text, anchor, path, warn):
     target = path + ".trigger_condition"
     if not re.search(_ID, text + " " + anchor):
@@ -263,7 +301,7 @@ def _domains(trigger, text, anchor, path, warn):
     # A range on a configuration, or in a control clause, is not an ID domain.
     clauses = re.split(r"[。；;，,\n]|(?=\bcontrol\b|对照|作为反例)", trigger)
     scope = " ".join(c for c in clauses if re.search(_ID, c) and not re.search(_CONTROL, c))
-    if not re.search(_RANGE, scope):
+    if not re.search(_RANGE, scope) and not _explicit_id_interval(trigger):
         warn(target, "id_domain", "触发条件未明确区分标识符的适用范围与单个输入。")
     positive = r"(?:非零|非\s*0|non[- ]?zero|positive|!=\s*0|>\s*0|≠\s*0)"
     universal = rf"(?:所有|任意|全部|\ball\b|\bany\b|every)\s*(?:{_ID})\s*(?:均|都|皆|always|will)"
@@ -520,7 +558,7 @@ def _numerical(row, path, coverage, warn):
         warn(path, "offset_unit", "偏移量未注明计量单位。")
     _addresses(text, anchor, path, warn)
     combined = text + "\n" + coverage
-    if not any(re.search(_CONTROL, part) and re.search(
+    if not _explicit_comparison(combined) and not any(re.search(_CONTROL, part) and re.search(
             _ID + r"|对照|配置|模式|规格|条件|输入|当|control|config|mode|case|when|input|\d", part)
             for part in re.split(r"[。；;\n]", combined)):
         warn(path, "control", "未见不受影响的输入或配置及其对照结果。")
@@ -980,6 +1018,49 @@ def _index_conversion_scope(row, name, page, hardware, path, warn):
              "用同一基址比较两个表达式。分别转换完整地址并检查页内余量跨边界的情形。字节位移与页号差的计量单位不同。若已给出充分条件，保留该条件和原算例。")
 
 
+def _raw_register_assignments(text,name):
+    """Read the input mask independently of explicitly named derived locals."""
+    assignments = re.compile(r"(?<![\w.>])(?P<owner>(?:[a-zA-Z_]\w{0,79}(?:->|\.)){1,5})?"
+                             + re.escape(name)+r"\s*=\s*(?P<value>0x[0-9a-f]{1,16}|\d{1,20})\b",re.I)
+    seen = list(assignments.finditer(text))
+    result = []
+    for item in seen:
+        if item['owner'] is None and re.search(
+                r"(?:\blocal(?: (?:value|variable|copy))?|局部(?:变量|值|副本)?)\s*[:：]?\s*$",
+                text[:item.start()],re.I):
+            continue
+        result.append(item['value'])
+    return result
+
+
+def _explicit_display_pair(field, text):
+    """Recognize labelled before/after display literals, never validate values."""
+    if len(text)>2048 or not re.fullmatch(r"[A-Za-z_]\w{0,63}",field):
+        return False
+    literal = (r"""["'\x60“‘]\s*""" + re.escape(field)
+               + r"""\s*[:：]\s*[^"'“”‘’\x60\r\n]{0,158}["'\x60”’]""")
+    old = r"(?:expected|original|previous|old|before|原来|原始|预期)(?: (?:output|display))?"
+    new = r"(?:observed|actual|revised|new|after|现在|实际|变更后)(?: (?:output|display))?"
+    before = rf"{old}\s*[:=：]?\s*{literal}"
+    after = rf"{new}\s*[:=：]?\s*{literal}"
+    token = r"(?<![a-zA-Z0-9_])"
+    relation = r"\s*(?:,?\s*(?:versus|vs\.?|instead of|compared with)|[.;。；]|→|->|而非|对比|而)\s*"
+    if re.search(r"\b(?:not|neither|unconfirmed|unknown|hypothetical|incorrectly|claim)\s+",text,re.I):
+        return False
+    return bool(re.search(token+rf"(?:{before}{relation}{after}|{after}{relation}{before})",text,re.I))
+
+
+def _edit_reminder(finding):
+    """Bound the advice to lengths the author can see in this draft."""
+    lengths = {k:len(finding[k].strip()) for k in ("trigger_condition","rationale","impact")}
+    if lengths["trigger_condition"]<350 and max(lengths["rationale"],lengths["impact"])<570:
+        return ""
+    return (" Check the size before moving a clause. Current characters: "
+            f"trigger_condition {lengths['trigger_condition']}/500, rationale {lengths['rationale']}/800, "
+            f"impact {lengths['impact']}/800. Remove repeated wording, keep all evidence, "
+            "and recheck edited fields before submitting.")
+
+
 def _review_scenarios(workspace, findings, warn):
     """Keep each finding tied to a public example and distinguish inputs from outputs."""
     try:
@@ -1065,7 +1146,7 @@ def _review_scenarios(workspace, findings, warn):
             if not re.search(r"(?<![A-Za-z0-9_])" + variable + r"\s*=\s*(?:0x[0-9a-f]+|\d+)\b", trigger, re.I):
                 continue
             rendered = (r"""["'“‘\x60]\s*""" + variable + r"\s*[:：]\s*\d+\s*(?:[kmgt]?(?:bps|hz)|[kmgt]i?b)\b")
-            if re.search(rendered, effect, re.I):
+            if re.search(rendered, effect, re.I) and not _explicit_display_pair(name,effect):
                 warn(path+".impact", "register_display_scope",
                      "Separate the raw mask assignment from the consumer display. Identify the original and revised outputs, with units, in distinct clauses. Preserve literal output and order, including repeated values.")
                 break
@@ -1083,7 +1164,7 @@ def _review_scenarios(workspace, findings, warn):
                     and q["case"] and re.search(r"\b"+re.escape(q["case"])+r"\b", trigger, re.I)]
         if len(examples) > 1:
             warn(path+".trigger_condition", "combined_input_examples",
-                 "Use one concrete register sample for the trigger. Report a contrasting sample separately with its own source mask and observed result.")
+                 "Keep the primary input distinct. Report a contrast with its own input and output if it adds evidence."+_edit_reminder(finding))
         # A named bit may describe an unset control. Only inspect explicit
         # affirmative statements about a single sample's original register.
         if len(examples) == 1:
@@ -1099,11 +1180,11 @@ def _review_scenarios(workspace, findings, warn):
             for key, source_value in examples[0].items():
                 if key == "case" or not isinstance(source_value, str) or not re.fullmatch(r"0x[0-9a-fA-F]{1,16}", source_value):
                     continue
-                matches = re.findall(r"\b"+re.escape(key)+r"\s*=\s*(0x[0-9a-fA-F]{1,16}|\d{1,20})\b", trigger, re.I)
+                matches = _raw_register_assignments(trigger,key)
                 if not matches or any(int(literal, 16 if literal.lower().startswith("0x") else 10) != int(source_value, 16)
                                       for literal in matches):
                     warn(path+".trigger_condition", "register_sample",
                          f"Check the value of {key} in the stated input sample. Keep the configured mask separate from the decoded result.")
-        if not re.search(r"\bbit\s*\d+|第\s*\d+\s*位", fields, re.I):
+        if not re.search(r"\bbits?\s*\d+|第\s*\d+\s*位|(?<!\w)1[uU]?(?:[lL]{1,2})?\s*<<\s*(?:[0-9]|[1-5][0-9]|6[0-3])(?![\w.])", fields, re.I):
             warn(path+".rationale", "register_bit",
                  "Relate the set bits of the original mask to the protocol mapping in order. Check the consumer output independently.")
