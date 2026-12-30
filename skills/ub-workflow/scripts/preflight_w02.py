@@ -533,6 +533,18 @@ def _conversion_claims(fields, path, warn):
                 warn(path+"."+name, "mapped_delta", "Check whether the numeric difference refers to the raw calculation or the resulting aligned page. A page-start delta must be a page multiple.")
 
 
+def _pointer_operation(source):
+    """An assignment through a pointer is not by itself address arithmetic."""
+    if not re.search(r"指针|pointer|\bptr\b",source,re.I):
+        return False
+    if re.search(r"[+]|加上|相加|\bplus\b",source,re.I):
+        return True
+    # Remove only the unary star at a plain assignment destination.
+    # Leave a multiplication on the RHS and arithmetic on an input in place.
+    lhs = re.compile(r"\*(?=\s*[a-zA-Z_]\w{0,79}(?:\s*(?:->|\.)\s*[a-zA-Z_]\w{0,79}){0,4}\s*=(?!=))")
+    return "*" in lhs.sub("",source)
+
+
 def _numerical(row, path, coverage, warn):
     fields = {key: row[key].casefold().replace("`", "") for key in ("trigger_condition", "rationale", "impact")}
     text = "\n".join(fields.values())
@@ -540,7 +552,7 @@ def _numerical(row, path, coverage, warn):
     category = row.get("defect_category")
     source = text + " " + anchor + " " + (category if _text(category) else "")
     if not (re.search(r"arithmetic|stride|offset|步长|跨距|偏移|偏址|页号|页帧|pfn|指针运算|pointer math", source)
-            or re.search(r"指针|pointer|\bptr\b", source) and re.search(r"[+*]|加上|相加|plus", source)
+            or _pointer_operation(source)
             or re.search(_PAGE, text) and re.search(_BYTE, text)):
         return
     for field, value in fields.items():
